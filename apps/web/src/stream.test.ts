@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   TestSocket.connections.length = 0;
+  vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

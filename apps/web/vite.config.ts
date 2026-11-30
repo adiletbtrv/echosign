@@ -12,10 +12,14 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
-    plugins: [react(), tailwind()],
+    plugins: [react(), ...(mode === "test" ? [] : [tailwind()])],
     cacheDir: env.ECHOSIGN_VITE_CACHE_DIR || undefined,
     server: { proxy },
     preview: { proxy },
-    test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"] },
+    test: {
+      environment: "jsdom",
+      pool: "threads",
+      setupFiles: ["./src/test-setup.ts"],
+    },
   };
 });

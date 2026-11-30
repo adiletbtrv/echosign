@@ -321,13 +321,17 @@ function Console({ blocked }: { blocked: boolean }) {
   );
 }
 
+function remainingSeconds(expiry: number) {
+  return expiry ? Math.max(0, Math.ceil((expiry - Date.now()) / 1000)) : 0;
+}
+
 function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
-  const [now, setNow] = useState(Date.now);
-  const [image, setImage] = useState<{ payload: string; url: string } | null>(null);
-  const [failed, setFailed] = useState("");
   const payload = qr ? JSON.stringify(qr.payload) : "";
   const expiry = qr ? Date.parse(qr.expiresAt) : 0;
-  const seconds = Math.max(0, Math.ceil((expiry - now) / 1000));
+  const [countdown, setCountdown] = useState(() => ({ expiry, seconds: remainingSeconds(expiry) }));
+  const [image, setImage] = useState<{ payload: string; url: string } | null>(null);
+  const [failed, setFailed] = useState("");
+  const seconds = countdown.expiry === expiry ? countdown.seconds : remainingSeconds(expiry);
 
   useEffect(() => {
     if (!payload) return;
@@ -340,10 +344,16 @@ function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
 
   useEffect(() => {
     if (!expiry) return;
+    const update = () => {
+      const next = remainingSeconds(expiry);
+      setCountdown((current) => (
+        current.expiry === expiry && current.seconds === next ? current : { expiry, seconds: next }
+      ));
+      return next;
+    };
+    if (update() <= 0) return;
     const timer = window.setInterval(() => {
-      const time = Date.now();
-      setNow(time);
-      if (time >= expiry) window.clearInterval(timer);
+      if (update() <= 0) window.clearInterval(timer);
     }, 250);
     return () => window.clearInterval(timer);
   }, [expiry]);
