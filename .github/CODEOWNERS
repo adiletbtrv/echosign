@@ -1,19 +1,9 @@
-# Review ownership for EchoSign. Activate entries with verified GitHub users
-# or visible teams that have explicit write access to the target repository.
-# The last matching pattern wins. Put all owners of one path on the same line.
-#
-# *                              Adilet
-# /apps/api/                     Adilet
-# /apps/web/                     Adilet
-# /apps/ml-service/              Adilet
-# /apps/mobile/                  Iskak and Adilet
-# /docs/                         Adilet
-# /docs/qa/test_cases_atai.md    Atai and Adilet
-# /docs/qa/test_cases_diana.md   Diana and Adilet
-# /docs/qa/gesture_dictionary_template.md Diana and Adilet
-# /docs/openapi.yaml             Adilet and Iskak
-# /docs/ws-protocol.md           Adilet and Iskak
-# /.github/                      Adilet
-# /scripts/                      Adilet
-#
-# Request reviewers manually until active owner entries are merged.
+# The last matching rule wins. Owners need write access to the repository.
+* @adiletbtrv
+/apps/mobile/ @Iskak2025 @adiletbtrv
+/docs/openapi.yaml @adiletbtrv @Iskak2025
+/docs/ws-protocol.md @adiletbtrv @Iskak2025
+/docs/qa/ @mybleedingProject @diakn08 @adiletbtrv
+/docs/qa/test_cases_atai.md @mybleedingProject @adiletbtrv
+/docs/qa/test_cases_diana.md @diakn08 @adiletbtrv
+/docs/qa/gesture_dictionary_template.md @diakn08 @adiletbtrv

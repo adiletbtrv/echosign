@@ -11,6 +11,6 @@ EchoSign - помощник для общения посетителя с опе
 | [ML](apps/ml-service/README.md) | Распознавание ограниченного словаря |
 | [Android](apps/mobile/README.md) | QR, камера, диалог и офлайн-карточки |
 
-- Сверь [текущий статус](docs/SESSION_STATE.md), [архитектуру](docs/ARCHITECTURE.md) и [план до защиты](docs/WORKFLOW_AND_PIPELINE.md).
+- Отслеживай текущий статус в GitHub Issues и PR, сверяй [архитектуру](docs/ARCHITECTURE.md) и [план до защиты](docs/WORKFLOW_AND_PIPELINE.md).
 - Для работы в команде открой [правила GitHub](CONTRIBUTING.md) и [инструкцию QA](docs/QA_GUIDE.md).
 - Интеграции начинаются с [REST](docs/openapi.yaml) и [WebSocket](docs/ws-protocol.md).

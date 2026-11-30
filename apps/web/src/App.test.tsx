@@ -1,11 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { api } from "./api";
 import type { Session } from "./contracts";
 
-vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn().mockResolvedValue("data:image/png;base64,AAAA") } }));
+vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn(async () => "data:image/png;base64,AAAA") } }));
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const path = `/v1/sessions/${sessionId}`;
@@ -61,9 +61,17 @@ beforeEach(() => {
   localStorage.clear();
   MockSocket.instances = [];
   vi.stubGlobal("WebSocket", MockSocket);
+  const lockQueues = new Map<string, Promise<void>>();
   Object.defineProperty(navigator, "locks", {
     configurable: true,
-    value: { request: async (_name: string, callback: () => Promise<unknown>) => callback() },
+    value: {
+      request<T>(name: string, callback: () => Promise<T>): Promise<T> {
+        const previous = lockQueues.get(name) ?? Promise.resolve();
+        const next = previous.then(callback, callback);
+        lockQueues.set(name, next.then(() => undefined, () => undefined));
+        return next;
+      },
+    },
   });
   rotations = 0;
   authRestored = false;
@@ -121,12 +129,17 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cleanup();
+  for (const socket of MockSocket.instances) {
+    if (socket.readyState < MockSocket.CLOSING) socket.close();
+  }
+  MockSocket.instances = [];
   if (api.getAccess()) await api.logout();
   vi.unstubAllGlobals();
 });
 
 async function signIn() {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.type(await screen.findByLabelText("Рабочая почта"), credentials.email);
   await user.type(screen.getByLabelText("Пароль"), credentials.password);
   await user.click(screen.getByRole("button", { name: "Войти" }));
@@ -202,7 +215,7 @@ describe("Operator console", () => {
     await screen.findByLabelText("Рабочая почта");
     const toggle = screen.getByRole("button", { name: "Высокий контраст" });
     toggle.focus();
-    await userEvent.setup().keyboard("[Space]");
+    await userEvent.setup({ delay: null }).keyboard("[Space]");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(toggle.closest("[data-contrast]")).toHaveAttribute("data-contrast", "high");
     view.unmount();
