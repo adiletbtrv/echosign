@@ -138,6 +138,7 @@ function indexIssues(existing) {
         throw new Error(`Один идентификатор ${card.id} найден в двух карточках. Проверьте их на доске.`);
       }
       issues.set(card.id, issue);
+      break;
     }
   }
   return issues;

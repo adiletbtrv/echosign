@@ -59,6 +59,6 @@ bash scripts/create-branches.sh --task-branches
 bash scripts/setup-github-board.sh
 ```
 
-Для применения добавь `-Apply -Repo OWNER/REPO` или `--apply --repo OWNER/REPO`, подставив точное имя репозитория. Для привязки Issues к существующей доске добавь `-ProjectOwner OWNER -ProjectNumber 1` или `--project-owner OWNER --project-number 1`, подставив данные проекта. Для назначения по проверенным логинам передай `-Assignee @("adilet=LOGIN", "iskak=LOGIN")` в PowerShell или повтори `--assignee ROLE=LOGIN` в Bash. Доступные роли: `adilet`, `iskak`, `atai`, `diana`.
+Для применения добавь `-Apply -Repo OWNER/REPO` или `--apply --repo OWNER/REPO`, подставив точное имя репозитория. Для привязки Issues к существующей доске добавь `-ProjectOwner OWNER -ProjectNumber 1` или `--project-owner OWNER --project-number 1`, подставив данные проекта. Для назначения по проверенным логинам передай `-Assignee @("adilet=LOGIN", "iskak=LOGIN")` в PowerShell или повтори `--assignee ROLE=LOGIN` в Bash. Доступные роли: `adilet`, `iskak`, `atai`, `diana`. Для обновления заголовков, текста и меток существующих карточек добавь `-SyncContent` в PowerShell или `--sync-content` в Bash (только вместе с `-Apply` или `--apply`).
 
 Один администратор запускает применение за раз. Повтор после успешного или прерванного запуска использует существующие ветки и Issues по идентификаторам. Запуская ветки без `-TaskBranches` или `--task-branches`, администратор создает только `dev`.
