@@ -69,8 +69,24 @@ function list(endpoint) {
   return JSON.parse(gh(["api", "--paginate", "--slurp", endpoint])).flat();
 }
 
-function marker(id) {
+function legacyMarker(id) {
   return `<!-- echosign-card:${id} -->`;
+}
+
+function cardTitle(card) {
+  return `[${card.id}] ${card.title}`;
+}
+
+function cardLabels(card) {
+  return ["task", `owner:${card.owner}`, `area:${card.area}`, `priority:${card.priority}`];
+}
+
+function sameLabels(issue, expected) {
+  const actual = (issue.labels ?? [])
+    .map((label) => (typeof label === "string" ? label : label.name).toLowerCase())
+    .sort();
+  const target = expected.map((name) => name.toLowerCase()).sort();
+  return actual.length === target.length && actual.every((name, index) => name === target[index]);
 }
 
 function checklist(items) {
@@ -84,29 +100,28 @@ function ownerLine(card, login) {
 function issueBody(card, issues, login) {
   const dependencies = card.dependencies.map((id) => {
     const issue = issues.get(id);
-    return `- [${id} (#${issue.number})](${issue.html_url})`;
+    return issue ? `- [${id} (#${issue.number})](${issue.html_url})` : `- ${id}`;
   });
   return [
-    marker(card.id),
     ownerLine(card, login),
     `- Срок - ${card.due} по Бишкеку`,
     `- Ветка от dev - \`${card.branch}\``,
     "",
-    "## Результат",
+    "## Цель",
     "",
     card.outcome,
     "",
-    "## Порядок работы",
+    "## Что сделать",
     "",
     checklist(card.checklist),
     "",
-    "## Критерии приемки",
+    "## Готово, когда",
     "",
     checklist(card.acceptance),
     "",
-    "## Зависимости",
+    "## Зависит от",
     "",
-    dependencies.length ? dependencies.join("\n") : "Самостоятельная задача.",
+    dependencies.length ? dependencies.join("\n") : "Можно начинать сразу.",
     "",
   ].join("\n");
 }
@@ -116,11 +131,14 @@ function indexIssues(existing) {
   for (const issue of existing) {
     if (issue.pull_request) continue;
     for (const card of cards) {
-      if (!issue.body?.includes(marker(card.id))) continue;
+      const matchesTitle = issue.title?.startsWith(`[${card.id}] `);
+      const matchesLegacy = !matchesTitle && issue.body?.includes(legacyMarker(card.id));
+      if (!matchesTitle && !matchesLegacy) continue;
       if (issues.has(card.id)) {
         throw new Error(`Один идентификатор ${card.id} найден в двух карточках. Проверьте их на доске.`);
       }
       issues.set(card.id, issue);
+      break;
     }
   }
   return issues;
@@ -179,6 +197,7 @@ function applyBoard(repo, options, assignees) {
   if (!repo.has_issues) throw new Error("Включите Issues в настройках репозитория.");
   const endpoint = `repos/${repo.full_name}`;
   const syncOnly = options["sync-assignees"];
+  const syncContent = options["sync-content"];
   const projectId = loadProject(options);
   const issues = indexIssues(list(`${endpoint}/issues?state=all&per_page=100`));
   const pending = [];
@@ -204,21 +223,39 @@ function applyBoard(repo, options, assignees) {
     }
     if (!issue) {
       issue = api(`${endpoint}/issues`, "POST", {
-        title: `[${card.id}] ${card.title}`,
+        title: cardTitle(card),
         body: issueBody(card, issues, login),
-        labels: ["task", `owner:${card.owner}`, `area:${card.area}`, `priority:${card.priority}`],
+        labels: cardLabels(card),
       });
       console.log(`+ ${card.id} ${issue.html_url}`);
       issues.set(card.id, issue);
+    } else if (syncContent) {
+      const title = cardTitle(card);
+      const body = issueBody(card, issues, login);
+      const targetLabels = cardLabels(card);
+      const currentBody = (issue.body ?? "").replace(/\r\n/g, "\n");
+      if (issue.title !== title || currentBody !== body || !sameLabels(issue, targetLabels)) {
+        issue = api(`${endpoint}/issues/${issue.number}`, "PATCH", {
+          title,
+          body,
+          labels: targetLabels,
+        });
+        issues.set(card.id, issue);
+        console.log(`~ ${card.id} ${issue.html_url}`);
+      } else {
+        console.log(`= ${card.id} ${issue.html_url}`);
+      }
     } else {
       if (!syncOnly) {
+        const currentBody = issue.body ?? "";
         const ownerPattern = /^- Ответственный - [^\r\n]*/m;
         const line = ownerLine(card, login);
-        const body = ownerPattern.test(issue.body)
-          ? issue.body.replace(ownerPattern, line)
-          : issue.body.replace(marker(card.id), `${marker(card.id)}\n${line}`);
-        if (body !== issue.body) {
+        const body = ownerPattern.test(currentBody)
+          ? currentBody.replace(ownerPattern, line)
+          : currentBody ? `${line}\n${currentBody}` : line;
+        if (body !== currentBody) {
           issue = api(`${endpoint}/issues/${issue.number}`, "PATCH", { body });
+          issues.set(card.id, issue);
         }
       }
       console.log(`= ${card.id} ${issue.html_url}`);
@@ -310,6 +347,7 @@ function main() {
         "project-owner": { type: "string" },
         assignee: { type: "string", multiple: true, default: [] },
         "sync-assignees": { type: "boolean" },
+        "sync-content": { type: "boolean" },
       } : {
         "task-branches": { type: "boolean" },
       }),
@@ -318,11 +356,11 @@ function main() {
   if (options.help) {
     if (options.powershell) {
       console.log(mode === "board"
-        ? "./scripts/setup-github-board.ps1 [-Apply -Repo OWNER/REPO] [-ProjectOwner OWNER -ProjectNumber N] [-Assignee ROLE=LOGIN] [-SyncAssignees]"
+        ? "./scripts/setup-github-board.ps1 [-Apply -Repo OWNER/REPO] [-ProjectOwner OWNER -ProjectNumber N] [-Assignee ROLE=LOGIN] [-SyncAssignees | -SyncContent]"
         : "./scripts/create-branches.ps1 [-Apply -Repo OWNER/REPO] [-TaskBranches]");
     } else {
       const extra = mode === "board"
-        ? "[--project-owner OWNER --project-number N] [--assignee ROLE=LOGIN] [--sync-assignees]"
+        ? "[--project-owner OWNER --project-number N] [--assignee ROLE=LOGIN] [--sync-assignees | --sync-content]"
         : "[--task-branches]";
       console.log(`node scripts/github-bootstrap.mjs ${mode} [--apply --repo OWNER/REPO] ${extra}`);
     }
@@ -338,6 +376,16 @@ function main() {
   }
   if (options["sync-assignees"] && projectNumber) {
     throw new Error("Запустите синхронизацию исполнителей отдельно от привязки к проекту.");
+  }
+  if (options["sync-content"] && options["sync-assignees"]) {
+    throw new Error(options.powershell
+      ? "Флаги -SyncContent и -SyncAssignees нельзя указывать вместе."
+      : "Флаги --sync-content и --sync-assignees нельзя указывать вместе.");
+  }
+  if (options["sync-content"] && !options.apply) {
+    throw new Error(options.powershell
+      ? "Флаг -SyncContent используется только вместе с -Apply."
+      : "Флаг --sync-content используется только вместе с --apply.");
   }
   const assignees = parseAssignees(options.assignee ?? []);
   if (!options.apply) {
