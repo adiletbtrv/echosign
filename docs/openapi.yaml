@@ -1,0 +1,1367 @@
+openapi: 3.0.3
+info:
+  title: EchoSign API
+  version: 1.0.0
+  description: |
+    The API accepts UTF-8 JSON and uses UTC RFC 3339 timestamps. UUIDs are opaque.
+    Unexpected fields are rejected on writes. Auth, QR, and ticket responses use
+    Cache-Control: no-store. Errors use the same envelope across all JSON endpoints.
+    Session access is constrained by tenant, session ownership, and participant role.
+    An inaccessible session, queue item, or contribution returns 404 to hide its existence.
+    Invalid input returns 400, invalid credentials return 401, insufficient role
+    returns 403, conflicting writes return 409, and unavailable dependencies return 503.
+    Requests that exceed their decoded size limit return 413. JSON writes sent with
+    unsupported content types return 415. A 429 response includes Retry-After.
+servers:
+  - url: /
+    description: Same-origin API base URL. Use HTTPS outside local development.
+security:
+  - AccessToken: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: Sessions
+  - name: Analytics
+  - name: Contributions
+  - name: Phrase cards
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check process liveness
+      tags: [Health]
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Health"
+        default:
+          $ref: "#/components/responses/Error"
+  /ready:
+    get:
+      operationId: getReadiness
+      summary: Check database and inference readiness
+      description: Dependency failures use a generic public error with no service details.
+      tags: [Health]
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Health"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/login:
+    post:
+      operationId: login
+      summary: Start an operator or reviewer login session
+      description: Wrong credentials or disabled accounts return the same 401.
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/BearerWithRefresh"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/refresh:
+    post:
+      operationId: refreshAccess
+      summary: Rotate the refresh cookie and issue a new access token
+      description: |
+        Browser requests must present an allowed Origin. Refresh cookies expire
+        eight hours after login. Rotation consumes the previous cookie atomically.
+        Reuse revokes the login session and closes its sockets. Clients must
+        serialize refresh requests across tabs and retry once with the new access token.
+      tags: [Auth]
+      security:
+        - RefreshCookie: []
+      responses:
+        "200":
+          $ref: "#/components/responses/BearerWithRefresh"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the staff login session and clear its refresh cookie
+      description: Operator or reviewer scope. The server closes sockets tied to this login.
+      tags: [Auth]
+      responses:
+        "204":
+          description: Login revoked.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Clears the refresh cookie using its original path and attributes.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Read the signed-in staff identity
+      description: Operator or reviewer scope.
+      tags: [Auth]
+      responses:
+        "200":
+          description: Current staff identity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Staff"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions:
+    post:
+      operationId: createSession
+      summary: Create a counter session and its first QR
+      description: Operator scope. Creates a waiting session with a fixed 30-minute lifetime.
+      tags: [Sessions]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          $ref: "#/components/responses/SessionQr"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/join:
+    post:
+      operationId: joinSession
+      summary: Redeem a QR code and create the mobile participant
+      description: |
+        Only the first valid redemption can attach a mobile participant. An expired,
+        rotated, consumed or unknown code returns 410 with QR_UNAVAILABLE.
+        The mobile access token is bound to this session and expires at its deadline.
+        If a response is lost after redemption, the operator closes this session
+        and creates a new QR.
+      tags: [Sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinSessionRequest"
+      responses:
+        "200":
+          description: Mobile participant created.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinSessionResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "410":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSession
+      summary: Read the session state
+      description: Owning operator or paired mobile participant scope.
+      tags: [Sessions]
+      responses:
+        "200":
+          $ref: "#/components/responses/Session"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}/qr:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: rotateSessionQr
+      summary: Replace the join code for a waiting session
+      description: Owning operator scope. Rotation atomically invalidates the previous code.
+      tags: [Sessions]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/SessionQr"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}/close:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: closeSession
+      summary: Close the session and revoke stream access
+      description: |
+        Owning operator or paired mobile participant scope. Repeated closes return
+        the terminal session. Closing invalidates live QR and tickets and ends both sockets.
+      tags: [Sessions]
+      responses:
+        "200":
+          $ref: "#/components/responses/Session"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionMessages
+      summary: List finalized dialogue under bilateral opt-in
+      description: |
+        Owning operator or paired mobile participant scope. Both participants must
+        independently opt in. Each message expires 24 hours after delivery. Access
+        also requires a currently valid credential. Empty or purged history returns an empty page.
+        Live messages are delivered regardless of history settings.
+      tags: [Sessions]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Final text in server delivery order.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionMessagePage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}/stream-ticket:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: issueStreamTicket
+      summary: Mint a one-use WebSocket upgrade ticket
+      description: |
+        Owning operator or paired mobile participant scope. The ticket expires in 30
+        seconds and is bound to the participant, login, session, and bearer expiration.
+        Use a fresh ticket for each reconnect.
+      tags: [Sessions]
+      responses:
+        "200":
+          description: A ticket for the WebSocket upgrade.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamTicket"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{sessionId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: upgradeSessionStream
+      summary: Upgrade to the EchoSign WebSocket subprotocol
+      description: Browser Origin must be allowlisted. Native clients may omit Origin.
+      externalDocs:
+        description: Application-level events and lifecycle
+        url: ws-protocol.md
+      tags: [Sessions]
+      security:
+        - StreamTicket: []
+      parameters:
+        - name: Sec-WebSocket-Protocol
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: [echosign.v1]
+      responses:
+        "101":
+          description: WebSocket switching protocols.
+          headers:
+            Sec-WebSocket-Protocol:
+              schema:
+                type: string
+                enum: [echosign.v1]
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/analytics/overview:
+    get:
+      operationId: getAnalyticsOverview
+      summary: Read tenant-level counters and latency
+      description: |
+        Operator or reviewer scope. The query spans at most 31 days.
+        Sessions are grouped by creation timestamp. Joined counts are the subset
+        of sessions successfully paired. Inference and uncertain counts are
+        grouped by model completion timestamp. Empty and rejected windows are excluded.
+      tags: [Analytics]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Inclusive UTC timestamp.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Exclusive UTC timestamp later than from.
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/SectorFilter"
+      responses:
+        "200":
+          description: Aggregated counts and latency for the requested range.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsOverview"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/analytics/uncertain-gestures:
+    get:
+      operationId: listUncertainGestures
+      summary: List low-confidence result metadata
+      description: Same-tenant operator or reviewer scope. Items expire after 30 days.
+      tags: [Analytics]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SectorFilter"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/QueueStatus"
+      responses:
+        "200":
+          description: Items ordered newest first by creation time, then ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UncertainGesturePage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/analytics/uncertain-gestures/{itemId}:
+    patch:
+      operationId: resolveUncertainGesture
+      summary: Resolve a queue item using a version precondition
+      description: Same-tenant reviewer scope. Resolved items are terminal.
+      tags: [Analytics]
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveGestureRequest"
+      responses:
+        "200":
+          description: Queue item resolved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UncertainGesture"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/contributions:
+    post:
+      operationId: createContribution
+      summary: Submit a separately recorded and consented gesture
+      description: |
+        Staff or paired mobile scope. Only an independent recording with explicit
+        contribution consent is accepted. Audio, video and session transcript are
+        excluded from the request. The route accepts up to 512 KiB of decoded UTF-8 JSON.
+        A mirrored preview does not change the anatomical left/right mapping.
+      tags: [Contributions]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContributionRequest"
+      responses:
+        "201":
+          description: Pending contribution and its private withdrawal credential.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContributionReceipt"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listContributions
+      summary: List contribution metadata
+      description: |
+        Owners see their own contributions. Reviewers see same-tenant entries.
+        Removed and expired contributions are excluded.
+      tags: [Contributions]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SectorFilter"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ContributionStatus"
+      responses:
+        "200":
+          description: Contribution metadata ordered newest first by creation time, then ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContributionPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/contributions/{contributionId}:
+    parameters:
+      - $ref: "#/components/parameters/ContributionId"
+    get:
+      operationId: getContribution
+      summary: Read contribution metadata
+      description: Contribution owner or same-tenant reviewer scope.
+      tags: [Contributions]
+      responses:
+        "200":
+          $ref: "#/components/responses/Contribution"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: withdrawContribution
+      summary: Withdraw consent and delete the contributed sample
+      description: |
+        The owner or holder of the contribution-specific withdrawal token may
+        immediately remove access, delete the stored recording, and block future
+        training exports. The service tracks the sampled contribution IDs for each
+        authorized export so withdrawal can also be reflected in maintained datasets. This action is
+        idempotent and returns 204 again for a valid credential and already removed
+        sample. Withdrawal credentials are accepted only by this operation.
+      tags: [Contributions]
+      security:
+        - AccessToken: []
+        - WithdrawalToken: []
+      responses:
+        "204":
+          description: Contribution withdrawn.
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/contributions/{contributionId}/sample:
+    parameters:
+      - $ref: "#/components/parameters/ContributionId"
+    get:
+      operationId: getContributionSample
+      summary: Read isolated landmark frames for review
+      description: Same-tenant reviewer scope. Successful access produces an audit entry.
+      tags: [Contributions]
+      responses:
+        "200":
+          description: Standalone recording and current consent version.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContributionSample"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/contributions/{contributionId}/review:
+    parameters:
+      - $ref: "#/components/parameters/ContributionId"
+    patch:
+      operationId: reviewContribution
+      summary: Approve or reject a pending sample
+      description: |
+        Same-tenant reviewer scope. Reviewers cannot decide on their own submissions.
+        The version precondition prevents conflicting decisions. Approval makes an
+        unexpired and unwithdrawn sample eligible for a separately authorized export.
+      tags: [Contributions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewContributionRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Contribution"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/phrase-cards:
+    get:
+      operationId: listPhraseCards
+      summary: Fetch a versioned offline phrase deck for Room
+      description: The client atomically replaces its local deck after successful validation.
+      tags: [Phrase cards]
+      security: []
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Locale"
+        - $ref: "#/components/parameters/SectorFilter"
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Complete published deck for the requested locale and optional sector.
+          headers:
+            ETag:
+              $ref: "#/components/headers/DeckEtag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhraseDeck"
+        "304":
+          description: Cached deck still matches.
+          headers:
+            ETag:
+              $ref: "#/components/headers/DeckEtag"
+        "400":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    AccessToken:
+      type: http
+      scheme: bearer
+      description: Staff token valid for 15 minutes or a mobile token scoped to one session.
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: echosign_refresh
+      description: Rotating secure HttpOnly SameSite=Strict browser cookie with Path=/v1/auth.
+    StreamTicket:
+      type: apiKey
+      in: query
+      name: ticket
+      description: Opaque one-use upgrade credential. Exclude query strings from logs.
+    WithdrawalToken:
+      type: http
+      scheme: bearer
+      description: Opaque credential scoped to one contribution withdrawal.
+  headers:
+    NoStore:
+      schema:
+        type: string
+        enum: [no-store]
+    DeckEtag:
+      schema:
+        type: string
+      description: Validator for the locale and sector variant.
+  parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ContributionId:
+      name: contributionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Reuse the same key when retrying the same canonical request within the
+        caller, operation, and resource scope. Commit successful writes and their
+        replay records atomically. Protect replayed credentials at rest and retain
+        the original successful result for 24 hours without extending its expiry.
+        A different body with an existing key returns 409.
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque continuation bound to the caller and active filters.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    SectorFilter:
+      name: sector
+      in: query
+      schema:
+        $ref: "#/components/schemas/Sector"
+  responses:
+    Health:
+      description: Check succeeded.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            additionalProperties: false
+            properties:
+              status:
+                type: string
+                enum: [ok]
+    Error:
+      description: |
+        Request failed. Use code for program flow and requestId to correlate
+        support logs. Error messages never include user input or credentials.
+      headers:
+        X-Request-Id:
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    RateLimited:
+      description: Request rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
+        X-Request-Id:
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    BearerWithRefresh:
+      description: Access token and rotating refresh cookie.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        Set-Cookie:
+          description: Rotating cookie with Secure, HttpOnly, SameSite=Strict and Path=/v1/auth.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StaffAccess"
+    Session:
+      description: Current session state.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Session"
+    SessionQr:
+      description: Session and its current one-use QR.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SessionQr"
+    Contribution:
+      description: Contribution metadata.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Contribution"
+  schemas:
+    Locale:
+      type: string
+      enum: [ru, ky]
+    Sector:
+      type: string
+      enum: [public_service, healthcare, banking]
+    Token:
+      type: string
+      minLength: 32
+      maxLength: 4096
+      description: Opaque credential. Keep it out of logs and URLs unless specifically designated as a stream ticket.
+    JoinCode:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{22}$"
+      description: Canonical unpadded base64url encoding of 128 bits of randomness.
+    Staff:
+      type: object
+      required: [id, tenantId, role]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [operator, reviewer]
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+    StaffAccess:
+      type: object
+      required: [accessToken, expiresAt, user]
+      additionalProperties: false
+      properties:
+        accessToken:
+          $ref: "#/components/schemas/Token"
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/Staff"
+    CreateSessionRequest:
+      type: object
+      required: [sector, operatorLocale]
+      additionalProperties: false
+      properties:
+        sector:
+          $ref: "#/components/schemas/Sector"
+        operatorLocale:
+          $ref: "#/components/schemas/Locale"
+        historyRequested:
+          type: boolean
+          default: false
+          description: Opt in as operator after showing the retention period.
+    JoinSessionRequest:
+      type: object
+      required: [joinCode, locale]
+      additionalProperties: false
+      properties:
+        joinCode:
+          $ref: "#/components/schemas/JoinCode"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        historyConsent:
+          type: boolean
+          default: false
+          description: Mobile participant opt-in after showing the retention period.
+    JoinSessionResponse:
+      type: object
+      required: [accessToken, expiresAt, session]
+      additionalProperties: false
+      properties:
+        accessToken:
+          $ref: "#/components/schemas/Token"
+        expiresAt:
+          type: string
+          format: date-time
+        session:
+          $ref: "#/components/schemas/Session"
+    Session:
+      type: object
+      required: [id, sector, status, operatorLocale, mobileLocale, historyEnabled, createdAt, expiresAt, endedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        sector:
+          $ref: "#/components/schemas/Sector"
+        status:
+          type: string
+          enum: [waiting, active, closed, expired]
+        operatorLocale:
+          $ref: "#/components/schemas/Locale"
+        mobileLocale:
+          type: string
+          nullable: true
+          enum: [ru, ky, null]
+        historyEnabled:
+          type: boolean
+          description: True only after both participants independently opt in.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+    SessionQr:
+      type: object
+      required: [session, qr]
+      additionalProperties: false
+      properties:
+        session:
+          $ref: "#/components/schemas/Session"
+        qr:
+          type: object
+          required: [payload, expiresAt]
+          additionalProperties: false
+          properties:
+            payload:
+              type: object
+              required: [v, joinCode]
+              additionalProperties: false
+              description: Encode this object itself as UTF-8 JSON in the QR.
+              properties:
+                v:
+                  type: integer
+                  enum: [1]
+                joinCode:
+                  $ref: "#/components/schemas/JoinCode"
+            expiresAt:
+              type: string
+              format: date-time
+              description: Sixty seconds after code issuance or the earlier session deadline.
+    StreamTicket:
+      type: object
+      required: [ticket, expiresAt]
+      additionalProperties: false
+      properties:
+        ticket:
+          $ref: "#/components/schemas/Token"
+        expiresAt:
+          type: string
+          format: date-time
+    SessionMessagePage:
+      type: object
+      required: [items, nextCursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionMessage"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    SessionMessage:
+      type: object
+      required: [id, source, locale, text, sourceLocale, sourceText, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [sign, stt, quick_phrase, typed]
+        locale:
+          $ref: "#/components/schemas/Locale"
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        sourceLocale:
+          type: string
+          nullable: true
+          enum: [ru, ky, null]
+          description: Original operator message language. Null for sign results.
+        sourceText:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: Original operator message. Null for sign results.
+        createdAt:
+          type: string
+          format: date-time
+    AnalyticsOverview:
+      type: object
+      required: [from, to, sessionsCreated, sessionsJoined, inferenceWindows, uncertainWindows, p95InferenceMs, bySector]
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        sessionsCreated:
+          $ref: "#/components/schemas/Count"
+        sessionsJoined:
+          $ref: "#/components/schemas/Count"
+        inferenceWindows:
+          $ref: "#/components/schemas/Count"
+        uncertainWindows:
+          $ref: "#/components/schemas/Count"
+        p95InferenceMs:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: API-to-model request latency for successful windows. Null when no successful samples exist.
+        bySector:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: One entry per selected sector, including entries with zero counts.
+          items:
+            $ref: "#/components/schemas/SectorCounts"
+    SectorCounts:
+      type: object
+      required: [sector, sessionsCreated, sessionsJoined, inferenceWindows, uncertainWindows]
+      additionalProperties: false
+      properties:
+        sector:
+          $ref: "#/components/schemas/Sector"
+        sessionsCreated:
+          $ref: "#/components/schemas/Count"
+        sessionsJoined:
+          $ref: "#/components/schemas/Count"
+        inferenceWindows:
+          $ref: "#/components/schemas/Count"
+        uncertainWindows:
+          $ref: "#/components/schemas/Count"
+    Count:
+      type: integer
+      format: int64
+      minimum: 0
+    QueueStatus:
+      type: string
+      enum: [open, resolved]
+    UncertainGesturePage:
+      type: object
+      required: [items, nextCursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UncertainGesture"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    UncertainGesture:
+      type: object
+      required: [id, sector, locale, reason, confidence, modelVersion, status, version, createdAt, resolution]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        sector:
+          $ref: "#/components/schemas/Sector"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        reason:
+          type: string
+          enum: [low_confidence, out_of_scope]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        modelVersion:
+          type: string
+          maxLength: 64
+        status:
+          $ref: "#/components/schemas/QueueStatus"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          type: string
+          format: date-time
+        resolution:
+          type: string
+          nullable: true
+          enum: [capture_example, out_of_scope, duplicate_signal, null]
+    ResolveGestureRequest:
+      type: object
+      required: [version, resolution]
+      additionalProperties: false
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        resolution:
+          type: string
+          enum: [capture_example, out_of_scope, duplicate_signal]
+    Version:
+      type: integer
+      minimum: 1
+      description: Starts at 1. Each successful state transition increments the version.
+    ContributionStatus:
+      type: string
+      enum: [pending, approved, rejected]
+    PhraseId:
+      type: string
+      minLength: 3
+      maxLength: 64
+      pattern: "^[a-z][a-z0-9_]*$"
+      description: Stable identifier from the published phrase catalog.
+    ContributionSample:
+      type: object
+      required: [consentVersion, captureFormat, frames]
+      additionalProperties: false
+      properties:
+        consentVersion:
+          type: string
+          enum: ["1"]
+          description: Version of the contribution-use notice shown before recording.
+        captureFormat:
+          type: string
+          enum: [mediapipe_hands_v1]
+        frames:
+          type: array
+          minItems: 15
+          maxItems: 150
+          description: |
+            Standalone 0.5 to 5 second sample at nominal 30 Hz. Use the left/right
+            semantics and coordinate order specified in ws-protocol.md. Keep
+            missed slots and report at least one frame with a detected hand.
+          items:
+            $ref: "#/components/schemas/LandmarkFrame"
+    CreateContributionRequest:
+      type: object
+      required: [sector, phraseId, consentAccepted, sample]
+      additionalProperties: false
+      properties:
+        sector:
+          $ref: "#/components/schemas/Sector"
+        phraseId:
+          $ref: "#/components/schemas/PhraseId"
+        consentAccepted:
+          type: boolean
+          enum: [true]
+          description: Explicit opt-in with a visible right to withdraw.
+        sample:
+          $ref: "#/components/schemas/ContributionSample"
+    LandmarkFrame:
+      type: object
+      required: [left, right]
+      additionalProperties: false
+      properties:
+        left:
+          $ref: "#/components/schemas/NullableHand"
+        right:
+          $ref: "#/components/schemas/NullableHand"
+    NullableHand:
+      type: array
+      nullable: true
+      minItems: 21
+      maxItems: 21
+      items:
+        type: array
+        minItems: 3
+        maxItems: 3
+        description: x, y and wrist-relative z in that order. Round to four decimal places.
+        items:
+          type: number
+          minimum: -2
+          maximum: 2
+    Contribution:
+      type: object
+      required: [id, sector, phraseId, status, version, reviewReason, createdAt, expiresAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        sector:
+          $ref: "#/components/schemas/Sector"
+        phraseId:
+          $ref: "#/components/schemas/PhraseId"
+        status:
+          $ref: "#/components/schemas/ContributionStatus"
+        version:
+          $ref: "#/components/schemas/Version"
+        reviewReason:
+          type: string
+          nullable: true
+          enum: [valid_sample, wrong_gesture, low_quality, duplicate_sample, null]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Automatically remove sample and metadata 90 days after submission.
+    ContributionReceipt:
+      type: object
+      required: [contribution, withdrawalToken]
+      additionalProperties: false
+      properties:
+        contribution:
+          $ref: "#/components/schemas/Contribution"
+        withdrawalToken:
+          $ref: "#/components/schemas/Token"
+    ReviewContributionRequest:
+      type: object
+      required: [version, decision, reason]
+      additionalProperties: false
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        decision:
+          type: string
+          enum: [approved, rejected]
+        reason:
+          type: string
+          enum: [valid_sample, wrong_gesture, low_quality, duplicate_sample]
+          description: Approval requires valid_sample. Rejection requires any other reason.
+    ContributionPage:
+      type: object
+      required: [items, nextCursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contribution"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    NextCursor:
+      type: string
+      nullable: true
+      maxLength: 512
+      description: Null at the end of the listing.
+    PhraseDeck:
+      type: object
+      required: [version, locale, cards]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        locale:
+          $ref: "#/components/schemas/Locale"
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhraseCard"
+    PhraseCard:
+      type: object
+      required: [id, sector, text]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/PhraseId"
+        sector:
+          $ref: "#/components/schemas/Sector"
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum:
+                - INVALID_REQUEST
+                - UNAUTHENTICATED
+                - FORBIDDEN
+                - NOT_FOUND
+                - CONFLICT
+                - SESSION_ENDED
+                - QR_UNAVAILABLE
+                - PAYLOAD_TOO_LARGE
+                - UNSUPPORTED_MEDIA_TYPE
+                - RATE_LIMITED
+                - SERVICE_UNAVAILABLE
+                - INTERNAL_ERROR
+            message:
+              type: string
+              maxLength: 300
+            requestId:
+              type: string
+              format: uuid
+            fields:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                required: [path, code]
+                additionalProperties: false
+                properties:
+                  path:
+                    type: string
+                    description: JSON Pointer or query parameter name.
+                  code:
+                    type: string
+                    enum: [missing, type, format, range, value, unknown]

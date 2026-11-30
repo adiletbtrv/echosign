@@ -1,0 +1,52 @@
+name: Поставить задачу
+description: Опишите один проверяемый результат для карточки на доске.
+title: "[Задача] "
+labels: ["task"]
+body:
+  - type: input
+    id: owner
+    attributes:
+      label: Ответственный
+      description: Укажите участника и назначьте его в поле Assignees, если есть доступ.
+    validations:
+      required: true
+  - type: input
+    id: due
+    attributes:
+      label: Срок по Бишкеку
+      description: Укажите дату в формате ГГГГ-ММ-ДД и время, если оно согласовано.
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Ветка
+      description: Укажите рабочую ветку от dev или способ сдачи через GitHub.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Результат
+      description: Опишите, кто будет пользоваться результатом и что сможет сделать.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги работы
+      description: Разбейте задачу на короткие действия.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерии приемки
+      description: Опишите, как проверить результат, и укажите, какие материалы приложить.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Зависимости и ссылки
+      description: Укажите связанные задачи, контракты или инструкции.

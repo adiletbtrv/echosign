@@ -1,0 +1,33 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+local.properties
+
+# JavaScript
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Python and model artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.onnx
+*.pt
+*.pth
+datasets/
+
+# Android and local tools
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+.idea/

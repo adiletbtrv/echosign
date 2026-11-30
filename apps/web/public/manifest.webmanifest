@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "EchoSign - консоль оператора",
+  "short_name": "EchoSign",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eef3ef",
+  "theme_color": "#162f2e",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

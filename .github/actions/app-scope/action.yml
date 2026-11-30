@@ -1,0 +1,59 @@
+name: Application scope
+description: Select changes for one application while preserving required job results.
+inputs:
+  directory:
+    required: true
+    description: Application directory relative to the repository root.
+  manifest:
+    required: true
+    description: Application entry manifest relative to the application directory.
+  base-sha:
+    required: false
+    description: Base commit for the selected event.
+outputs:
+  run:
+    description: Whether the implementation must be checked.
+    value: ${{ steps.scope.outputs.run }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        MANIFEST: ${{ inputs.manifest }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        changed=false
+        base_available=false
+        if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+          echo "No usable base commit. Checking this application."
+          changed=true
+        else
+          base_available=true
+          paths=$(git diff --name-only --no-renames "$BASE_SHA" HEAD -- "$DIRECTORY" packages .github/actions .github/workflows/ci.yml .gitattributes .gitignore .npmrc package.json package-lock.json docs/openapi.yaml docs/ws-protocol.md)
+          if [[ -n "$paths" ]]; then
+            changed=true
+          fi
+        fi
+
+        if [[ "$changed" == false ]]; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "No relevant paths changed for $DIRECTORY."
+        elif [[ -f "$DIRECTORY/$MANIFEST" ]]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        else
+          if [[ "$base_available" == true ]] && git cat-file -e "$BASE_SHA:$DIRECTORY/$MANIFEST" 2>/dev/null; then
+            echo "Required application manifest was removed: $DIRECTORY/$MANIFEST."
+            exit 1
+          fi
+          # Documentation-only application directories are valid in Phase 0.
+          implementation=$(git ls-files -- "$DIRECTORY" ":!$DIRECTORY/README.md" ":!$DIRECTORY/.gitkeep")
+          if [[ -n "$implementation" ]]; then
+            echo "Application files exist without $DIRECTORY/$MANIFEST."
+            exit 1
+          fi
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "Phase 0 documentation-only directory: $DIRECTORY."
+        fi

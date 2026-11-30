@@ -1,0 +1,67 @@
+name: Сообщить об ошибке
+description: Запишите шаги, по которым команда сможет повторить ошибку.
+title: "[Ошибка] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Где нашли ошибку
+      options:
+        - Веб-консоль или PWA
+        - Android APK
+        - Диалог и перевод
+        - Аналитика или сбор жестов
+        - Другое
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Критичность
+      options:
+        - S1 - блокирует сценарий или раскрывает данные
+        - S2 - ломает функцию, обходной путь ограничен
+        - S3 - влияет на удобство, сценарий можно завершить
+        - S4 - визуальная ошибка или опечатка
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Версия и устройство
+      description: Укажите ссылку на сборку или хеш коммита, устройство, ОС и браузер для веба.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги
+      description: Перечислите действия по порядку. Укажите тестовые условия и частоту повторения.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что должно было произойти
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло
+      description: Укажите видимое сообщение об ошибке и номер тест-кейса, если он есть.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Доказательства
+      description: Приложите запись или скриншот с тестовыми данными. Закройте QR-коды, токены и личные данные.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Перед публикацией
+      options:
+        - label: Проверил список открытых ошибок и убрал личные данные из приложений.
+          required: true
