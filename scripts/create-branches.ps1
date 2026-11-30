@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$arguments = @((Join-Path $PSScriptRoot "github-bootstrap.mjs"), "branches")
+$arguments = @((Join-Path $PSScriptRoot "github-bootstrap.mjs"), "branches", "--powershell")
 if ($Apply) { $arguments += "--apply" }
 if ($Repo) { $arguments += @("--repo", $Repo) }
 if ($TaskBranches) { $arguments += "--task-branches" }

@@ -9,6 +9,12 @@ const owners = {
   atai: "Атай",
   diana: "Диана",
 };
+const ownerLogins = {
+  adilet: "adiletbtrv",
+  iskak: "Iskak2025",
+  atai: "mybleedingProject",
+  diana: "diakn08",
+};
 const areas = {
   api: "API и WebSocket",
   web: "Веб-консоль и PWA",
@@ -44,7 +50,10 @@ function gh(args, payload) {
     throw new Error("Установите GitHub CLI (gh) для применения изменений.");
   }
   if (result.error || result.status !== 0) {
-    throw new Error(result.stderr?.trim() || result.error?.message || `gh exit ${result.status}`);
+    const message = result.stderr?.trim() || result.error?.message || `gh exit ${result.status}`;
+    const error = new Error(message);
+    error.httpStatus = Number(/\(HTTP (\d{3})\)/.exec(message)?.[1]);
+    throw error;
   }
   return result.stdout;
 }
@@ -68,14 +77,18 @@ function checklist(items) {
   return items.map((item) => `- [ ] ${item}`).join("\n");
 }
 
-function issueBody(card, issues) {
+function ownerLine(card, login) {
+  return `- Ответственный - ${owners[card.owner]} (@${login})`;
+}
+
+function issueBody(card, issues, login) {
   const dependencies = card.dependencies.map((id) => {
     const issue = issues.get(id);
     return `- [${id} (#${issue.number})](${issue.html_url})`;
   });
   return [
     marker(card.id),
-    `- Ответственный - ${owners[card.owner]}`,
+    ownerLine(card, login),
     `- Срок - ${card.due} по Бишкеку`,
     `- Ветка от dev - \`${card.branch}\``,
     "",
@@ -145,45 +158,84 @@ function hasAssignee(issue, login) {
   return issue.assignees.some((assignee) => assignee.login.toLowerCase() === login.toLowerCase());
 }
 
+function assignIssue(endpoint, issue, login) {
+  if (hasAssignee(issue, login)) return true;
+  try {
+    const updated = api(`${endpoint}/issues/${issue.number}/assignees`, "POST", { assignees: [login] });
+    return hasAssignee(updated, login);
+  } catch (error) {
+    if (![403, 404, 422].includes(error.httpStatus)) throw error;
+    try {
+      api(`${endpoint}/assignees/${login}`);
+    } catch (checkError) {
+      if (checkError.httpStatus === 404) return false;
+      throw checkError;
+    }
+    throw error;
+  }
+}
+
 function applyBoard(repo, options, assignees) {
   if (!repo.has_issues) throw new Error("Включите Issues в настройках репозитория.");
   const endpoint = `repos/${repo.full_name}`;
+  const syncOnly = options["sync-assignees"];
   const projectId = loadProject(options);
   const issues = indexIssues(list(`${endpoint}/issues?state=all&per_page=100`));
-  const labelNames = new Set(
-    list(`${endpoint}/labels?per_page=100`).map((label) => label.name.toLowerCase()),
-  );
+  const pending = [];
+  const missing = [];
 
-  for (const login of new Set(assignees.values())) {
-    api(`${endpoint}/assignees/${login}`);
+  if (!syncOnly) {
+    const labelNames = new Set(
+      list(`${endpoint}/labels?per_page=100`).map((label) => label.name.toLowerCase()),
+    );
+    for (const label of labels) {
+      if (labelNames.has(label.name)) continue;
+      api(`${endpoint}/labels`, "POST", label);
+      console.log(`+ метка ${label.name}`);
+    }
   }
-  for (const label of labels) {
-    if (labelNames.has(label.name)) continue;
-    api(`${endpoint}/labels`, "POST", label);
-    console.log(`+ метка ${label.name}`);
-  }
+
   for (const card of cards) {
     let issue = issues.get(card.id);
     const login = assignees.get(card.owner);
+    if (!issue && syncOnly) {
+      missing.push(card.id);
+      continue;
+    }
     if (!issue) {
       issue = api(`${endpoint}/issues`, "POST", {
         title: `[${card.id}] ${card.title}`,
-        body: issueBody(card, issues),
+        body: issueBody(card, issues, login),
         labels: ["task", `owner:${card.owner}`, `area:${card.area}`, `priority:${card.priority}`],
-        assignees: login ? [login] : [],
       });
       console.log(`+ ${card.id} ${issue.html_url}`);
       issues.set(card.id, issue);
     } else {
+      if (!syncOnly) {
+        const ownerPattern = /^- Ответственный - [^\r\n]*/m;
+        const line = ownerLine(card, login);
+        const body = ownerPattern.test(issue.body)
+          ? issue.body.replace(ownerPattern, line)
+          : issue.body.replace(marker(card.id), `${marker(card.id)}\n${line}`);
+        if (body !== issue.body) {
+          issue = api(`${endpoint}/issues/${issue.number}`, "PATCH", { body });
+        }
+      }
       console.log(`= ${card.id} ${issue.html_url}`);
     }
-    if (login && !hasAssignee(issue, login)) {
-      issue = api(`${endpoint}/issues/${issue.number}/assignees`, "POST", { assignees: [login] });
-      if (!hasAssignee(issue, login)) {
-        throw new Error(`Карточка #${issue.number} сохранена. GitHub не назначил ${login}.`);
-      }
+    if (!assignIssue(endpoint, issue, login)) {
+      pending.push(`${card.id} (#${issue.number}) - @${login}`);
     }
     attachToProject(projectId, issue);
+  }
+  if (missing.length) console.log(`Создайте отсутствующие карточки обычным запуском - ${missing.join(", ")}`);
+  if (pending.length) {
+    console.log("Требуют назначения после получения доступа к репозиторию");
+    for (const entry of pending) console.log(`- ${entry}`);
+    const command = options.powershell
+      ? `./scripts/setup-github-board.ps1 -Apply -Repo ${repo.full_name} -SyncAssignees`
+      : `./scripts/setup-github-board.sh --apply --repo ${repo.full_name} --sync-assignees`;
+    console.log(command);
   }
 }
 
@@ -208,12 +260,17 @@ function applyBranches(repo, taskBranches) {
   }
 }
 
-function printPreview(mode, options) {
-  console.log("Предпросмотр. Для записи в GitHub укажите --apply --repo OWNER/REPO.");
+function printPreview(mode, options, assignees) {
+  const apply = options.powershell ? "-Apply -Repo OWNER/REPO" : "--apply --repo OWNER/REPO";
+  console.log(`Предпросмотр. Для записи в GitHub укажите ${apply}.`);
   if (mode === "board") {
-    console.log(`Метки (${labels.length}) - ${labels.map((label) => label.name).join(", ")}`);
+    if (options["sync-assignees"]) {
+      console.log("Повторное назначение исполнителей на существующие карточки.");
+    } else {
+      console.log(`Метки (${labels.length}) - ${labels.map((label) => label.name).join(", ")}`);
+    }
     for (const card of cards) {
-      console.log(`${card.id} ${card.due} ${owners[card.owner]} ${card.branch} - ${card.title}`);
+      console.log(`${card.id} ${card.due} @${assignees.get(card.owner)} ${card.branch} - ${card.title}`);
     }
   } else {
     console.log("dev от main");
@@ -224,13 +281,16 @@ function printPreview(mode, options) {
 }
 
 function parseAssignees(entries) {
-  const assignees = new Map();
+  const assignees = new Map(Object.entries(ownerLogins));
+  const overrides = new Set();
   for (const entry of entries) {
     const match = /^(adilet|iskak|atai|diana)=([a-z0-9]+(?:-[a-z0-9]+)*)$/i.exec(entry);
-    if (!match || !Object.hasOwn(owners, match[1]) || assignees.has(match[1]) || match[2].length > 39) {
+    if (!match || overrides.has(match[1].toLowerCase()) || match[2].length > 39) {
       throw new Error("Укажите каждый логин один раз в формате --assignee adilet=LOGIN.");
     }
-    assignees.set(match[1], match[2]);
+    const role = match[1].toLowerCase();
+    overrides.add(role);
+    assignees.set(role, match[2]);
   }
   return assignees;
 }
@@ -243,21 +303,29 @@ function main() {
     options: {
       apply: { type: "boolean" },
       repo: { type: "string" },
+      powershell: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       ...(mode === "board" ? {
         "project-number": { type: "string" },
         "project-owner": { type: "string" },
         assignee: { type: "string", multiple: true, default: [] },
+        "sync-assignees": { type: "boolean" },
       } : {
         "task-branches": { type: "boolean" },
       }),
     },
   });
   if (options.help) {
-    const extra = mode === "board"
-      ? "[--project-owner OWNER --project-number N] [--assignee ROLE=LOGIN]"
-      : "[--task-branches]";
-    console.log(`node scripts/github-bootstrap.mjs ${mode} [--apply --repo OWNER/REPO] ${extra}`);
+    if (options.powershell) {
+      console.log(mode === "board"
+        ? "./scripts/setup-github-board.ps1 [-Apply -Repo OWNER/REPO] [-ProjectOwner OWNER -ProjectNumber N] [-Assignee ROLE=LOGIN] [-SyncAssignees]"
+        : "./scripts/create-branches.ps1 [-Apply -Repo OWNER/REPO] [-TaskBranches]");
+    } else {
+      const extra = mode === "board"
+        ? "[--project-owner OWNER --project-number N] [--assignee ROLE=LOGIN] [--sync-assignees]"
+        : "[--task-branches]";
+      console.log(`node scripts/github-bootstrap.mjs ${mode} [--apply --repo OWNER/REPO] ${extra}`);
+    }
     return;
   }
 
@@ -268,14 +336,19 @@ function main() {
     || (projectNumber && !/^[1-9][0-9]*$/.test(projectNumber))) {
     throw new Error("Укажите --project-owner OWNER и --project-number N вместе.");
   }
+  if (options["sync-assignees"] && projectNumber) {
+    throw new Error("Запустите синхронизацию исполнителей отдельно от привязки к проекту.");
+  }
   const assignees = parseAssignees(options.assignee ?? []);
   if (!options.apply) {
-    printPreview(mode, options);
+    printPreview(mode, options, assignees);
     return;
   }
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9_.-]+$/i.test(options.repo ?? "")
     || [".", ".."].includes(options.repo.split("/")[1])) {
-    throw new Error("Для --apply укажите --repo OWNER/REPO.");
+    throw new Error(options.powershell
+      ? "Для -Apply укажите -Repo OWNER/REPO."
+      : "Для --apply укажите --repo OWNER/REPO.");
   }
 
   const repo = api(`repos/${options.repo}`);
