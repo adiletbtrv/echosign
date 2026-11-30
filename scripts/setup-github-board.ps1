@@ -6,6 +6,7 @@ param(
     [int]$ProjectNumber,
     [string[]]$Assignee,
     [switch]$SyncAssignees,
+    [switch]$SyncContent,
     [switch]$Help
 )
 
@@ -19,6 +20,7 @@ if ($PSBoundParameters.ContainsKey("ProjectNumber")) {
 }
 foreach ($entry in $Assignee) { $arguments += @("--assignee", $entry) }
 if ($SyncAssignees) { $arguments += "--sync-assignees" }
+if ($SyncContent) { $arguments += "--sync-content" }
 if ($Help) { $arguments += "--help" }
 
 & node @arguments
