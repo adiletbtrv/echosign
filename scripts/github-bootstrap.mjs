@@ -104,7 +104,7 @@ function issueBody(card, issues, login) {
   });
   return [
     ownerLine(card, login),
-    `- Срок - ${card.due} по Бишкеку`,
+    `- Срок - ${card.due}`,
     `- Ветка от dev - \`${card.branch}\``,
     "",
     "## Цель",
