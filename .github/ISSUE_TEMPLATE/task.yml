@@ -13,7 +13,7 @@ body:
   - type: input
     id: due
     attributes:
-      label: Срок по Бишкеку
+      label: Срок (UTC+6)
       description: Укажите дату в формате ГГГГ-ММ-ДД и время, если оно согласовано.
     validations:
       required: true
