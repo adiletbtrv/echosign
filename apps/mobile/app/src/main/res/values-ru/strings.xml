@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EchoSign</string>
+
+    <!-- Navigation -->
+    <string name="nav_join">Подключение</string>
+    <string name="nav_session">Диалог</string>
+    <string name="nav_contribution">Запись жеста</string>
+    <string name="nav_cards">Карточки</string>
+
+    <!-- Language -->
+    <string name="lang_ru">Русский</string>
+    <string name="lang_ky">Кыргызча</string>
+    <string name="lang_selector_label">Язык интерфейса и ответов</string>
+
+    <!-- Join Screen -->
+    <string name="join_title">Подключение к стойке</string>
+    <string name="join_subtitle">Отсканируйте QR-код на экране оператора</string>
+    <string name="join_open_cards">Офлайн-карточки без сессии</string>
+    <string name="join_scan_hint">Наведите камеру на QR-код</string>
+    <string name="join_connecting">Подключение к сессии…</string>
+    <string name="join_camera_denied_title">Доступ к камере запрещён</string>
+    <string name="join_camera_denied_desc">Разрешите доступ к камере для сканирования QR-кода или откройте офлайн-карточки.</string>
+    <string name="join_request_camera">Разрешить камеру</string>
+    <string name="join_open_settings">Открыть настройки</string>
+    <string name="join_manual_code_label">Или введите код подключения (22 символа)</string>
+    <string name="join_manual_code_button">Подключиться по коду</string>
+    <string name="join_history_consent">Сохранять текст финальных сообщений на 24 часа (при согласии обеих сторон)</string>
+    <string name="join_error_qr_invalid">Некорректный QR-код. Попросите оператора обновить код.</string>
+    <string name="join_error_qr_unavailable">QR-код просрочен или уже использован. Попросите оператора обновить QR.</string>
+    <string name="join_error_network">Нет связи с сервером. Проверьте сеть или откройте офлайн-карточки.</string>
+    <string name="join_retry">Повторить</string>
+
+    <!-- Session / Dialogue Screen -->
+    <string name="session_title">Диалог с оператором</string>
+    <string name="session_status_connecting">Подключение…</string>
+    <string name="session_status_connected">Связь установлена</string>
+    <string name="session_status_reconnecting">Восстановление связи…</string>
+    <string name="session_status_disconnected">Нет связи</string>
+    <string name="session_status_ended">Сессия завершена</string>
+    <string name="session_gap_warning">Часть реплик могла быть пропущена при обрыве связи.</string>
+    <string name="session_camera_start">Включить камеру</string>
+    <string name="session_camera_stop">Остановить камеру</string>
+    <string name="session_camera_active">Распознавание жестов активно</string>
+    <string name="session_camera_paused">Камера остановлена</string>
+    <string name="session_operator_label">Ответ оператора</string>
+    <string name="session_visitor_label">Ваш жест</string>
+    <string name="session_empty_dialogue">Начните диалог: покажите жест или дождитесь ответа оператора.</string>
+    <string name="session_uncertain_prompt">Жест не распознан уверенно. Повторите жест или используйте карточки.</string>
+    <string name="session_no_hands_hint">Руки не обнаружены в кадре.</string>
+    <string name="session_speak_button">Озвучить</string>
+    <string name="session_stop_speak_button">Остановить озвучку</string>
+    <string name="session_tts_unavailable">Голос для выбранного языка недоступен на устройстве.</string>
+    <string name="session_new_connection">Новое подключение</string>
+    <string name="session_go_cards">Открыть карточки</string>
+    <string name="session_go_contribution">Записать жест</string>
+    <string name="session_end_button">Завершить</string>
+    <string name="session_interim_badge">Печатает…</string>
+    <string name="session_fallback_badge">Язык оригинала</string>
+
+    <!-- Contribution Screen -->
+    <string name="contrib_title">Запись образца жеста</string>
+    <string name="contrib_notice_title">Использование образца</string>
+    <string name="contrib_notice_body">Записываются только координаты точек кистей (без видео и аудио). Вы можете отозвать согласие в любой момент по квитанции.</string>
+    <string name="contrib_consent_checkbox">Я даю согласие на передачу этого образца жеста для улучшения словаря (версия 1)</string>
+    <string name="contrib_sector_label">Отрасль</string>
+    <string name="contrib_phrase_label">Фраза для записи</string>
+    <string name="contrib_start_record">Начать запись</string>
+    <string name="contrib_stop_record">Остановить запись</string>
+    <string name="contrib_recording_progress">Запись: %1$d / 150 кадров</string>
+    <string name="contrib_preview_title">Результат записи</string>
+    <string name="contrib_preview_stats">Кадров: %1$d, с руками: %2$d</string>
+    <string name="contrib_submit">Отправить образец</string>
+    <string name="contrib_discard">Удалить черновик</string>
+    <string name="contrib_submitting">Отправка…</string>
+    <string name="contrib_success_title">Образец отправлен</string>
+    <string name="contrib_receipt_info">Квитанция для отзыва согласия сохранена в сессии.</string>
+    <string name="contrib_withdraw">Отозвать согласие</string>
+    <string name="contrib_withdrawn">Согласие отозвано, образец удалён.</string>
+    <string name="contrib_error_no_hands">Руки не обнаружены или слишком мало кадров (нужно 15–150). Повторите запись.</string>
+    <string name="contrib_error_no_consent">Для записи и отправки необходимо явное согласие.</string>
+    <string name="contrib_error_network">Ошибка сети. Вы можете повторить отправку без создания дубликата.</string>
+
+    <!-- Offline Cards Screen -->
+    <string name="cards_title">Офлайн-карточки</string>
+    <string name="cards_offline_badge">Доступно без сети</string>
+    <string name="cards_refresh">Обновить</string>
+    <string name="cards_sector_all">Все</string>
+    <string name="cards_sector_public_service">ЦОН</string>
+    <string name="cards_sector_healthcare">Больница</string>
+    <string name="cards_sector_banking">Банк</string>
+    <string name="cards_empty">Карточки для выбранной категории не найдены.</string>
+    <string name="cards_close_fullscreen">Закрыть крупный вид</string>
+    <string name="cards_open_fullscreen">Показать крупно</string>
+    <string name="cards_sync_error">Не удалось обновить. Показана сохранённая версия.</string>
+</resources>

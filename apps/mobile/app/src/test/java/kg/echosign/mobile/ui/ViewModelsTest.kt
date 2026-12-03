@@ -1,0 +1,215 @@
+package kg.echosign.mobile.ui
+
+import kg.echosign.mobile.capture.CapturedHandFrame
+import kg.echosign.mobile.data.ActiveSessionCredentials
+import kg.echosign.mobile.data.SessionStore
+import kg.echosign.mobile.data.remote.EchoSignWebSocketClient
+import kg.echosign.mobile.data.remote.NetworkModule
+import kg.echosign.mobile.data.remote.dto.LocaleCode
+import kg.echosign.mobile.data.remote.dto.SectorCode
+import kg.echosign.mobile.data.remote.dto.SessionDto
+import kg.echosign.mobile.data.remote.dto.SessionStatus
+import kg.echosign.mobile.speech.TtsController
+import kg.echosign.mobile.ui.contribution.ContributionError
+import kg.echosign.mobile.ui.contribution.ContributionViewModel
+import kg.echosign.mobile.ui.join.JoinError
+import kg.echosign.mobile.ui.join.JoinViewModel
+import kg.echosign.mobile.ui.session.DialogueAuthor
+import kg.echosign.mobile.ui.session.DialogueMessage
+import kg.echosign.mobile.ui.session.SessionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ViewModelsTest {
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+    private lateinit var server: MockWebServer
+
+    private class FakeTtsController : TtsController {
+        override val isSpeaking = MutableStateFlow(false)
+        override val supportedLocales = MutableStateFlow(
+            mapOf(LocaleCode.RU to true, LocaleCode.KY to false)
+        )
+        val spoken = mutableListOf<Pair<String, LocaleCode>>()
+
+        override fun isLocaleSupported(locale: LocaleCode): Boolean =
+            supportedLocales.value[locale] == true
+
+        override fun speak(text: String, locale: LocaleCode): Boolean {
+            if (!isLocaleSupported(locale)) return false
+            spoken.add(text to locale)
+            return true
+        }
+
+        override fun stop() {
+            isSpeaking.value = false
+        }
+
+        override fun shutdown() = Unit
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        server.shutdown()
+    }
+
+    @Test
+    fun `JoinViewModel handles 410 QR unavailable and valid join`() = runBlocking {
+        val api = NetworkModule.createApi(baseUrl = server.url("/").toString())
+        val store = SessionStore()
+        val vm = JoinViewModel(api, store)
+
+        server.enqueue(MockResponse().setResponseCode(410))
+        vm.onQrScanned("""{"v":1,"joinCode":"lPmxWlQRvpi5iiz0s5DqKw"}""")
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isConnecting && it.error != null }
+        }
+        assertEquals(JoinError.QR_UNAVAILABLE, vm.uiState.value.error)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "accessToken": "token_123456789012345678901234567890",
+                      "expiresAt": "2026-12-03T10:30:00Z",
+                      "session": {
+                        "id": "597bd1b7-4048-4f8b-aeed-aa5c3eab5500",
+                        "sector": "public_service",
+                        "status": "active",
+                        "operatorLocale": "ru",
+                        "mobileLocale": "ru",
+                        "historyEnabled": false,
+                        "createdAt": "2026-12-03T10:00:00Z",
+                        "expiresAt": "2026-12-03T10:30:00Z",
+                        "endedAt": null
+                      }
+                    }
+                    """.trimIndent()
+                )
+        )
+        vm.clearError()
+        vm.onQrScanned("""{"v":1,"joinCode":"lPmxWlQRvpi5iiz0s5DqKw"}""")
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isConnecting && it.connectedSessionId != null }
+        }
+        assertNotNull(store.activeSession.value)
+        assertEquals("597bd1b7-4048-4f8b-aeed-aa5c3eab5500", vm.uiState.value.connectedSessionId)
+    }
+
+    @Test
+    fun `SessionViewModel only speaks completed messages in supported locales`() = runBlocking {
+        val api = NetworkModule.createApi(baseUrl = server.url("/").toString())
+        val ws = EchoSignWebSocketClient(OkHttpClient(), "ws://127.0.0.1:1")
+        val store = SessionStore()
+        val tts = FakeTtsController()
+        val vm = SessionViewModel(api, ws, store, tts)
+
+        vm.speakMessage(DialogueMessage("1", DialogueAuthor.OPERATOR, "Draft", LocaleCode.RU, isInterim = true))
+        assertTrue(tts.spoken.isEmpty())
+
+        vm.speakMessage(DialogueMessage("1", DialogueAuthor.OPERATOR, "Салам", LocaleCode.KY, isInterim = false))
+        assertTrue(tts.spoken.isEmpty())
+
+        vm.speakMessage(DialogueMessage("1", DialogueAuthor.OPERATOR, "Паспорт готов", LocaleCode.RU, isInterim = false))
+        assertEquals(listOf("Паспорт готов" to LocaleCode.RU), tts.spoken)
+    }
+
+    @Test
+    fun `ContributionViewModel enforces consent, frame count, and supports withdrawal`() = runBlocking {
+        val api = NetworkModule.createApi(baseUrl = server.url("/").toString())
+        val store = SessionStore().apply {
+            setActiveSession(
+                ActiveSessionCredentials(
+                    accessToken = "mobile_token_123456789012345678901234",
+                    expiresAt = "2026-12-03T10:30:00Z",
+                    session = SessionDto(
+                        id = "597bd1b7-4048-4f8b-aeed-aa5c3eab5500",
+                        sector = SectorCode.PUBLIC_SERVICE,
+                        status = SessionStatus.ACTIVE,
+                        operatorLocale = LocaleCode.RU,
+                        mobileLocale = LocaleCode.RU,
+                        historyEnabled = false,
+                        createdAt = "2026-12-03T10:00:00Z",
+                        expiresAt = "2026-12-03T10:30:00Z"
+                    )
+                )
+            )
+        }
+        val vm = ContributionViewModel(api, store)
+
+        vm.startRecording()
+        assertEquals(ContributionError.CONSENT_REQUIRED, vm.uiState.value.error)
+
+        vm.setConsentAccepted(true)
+        vm.startRecording()
+        val hand = List(21) { listOf(0.5, 0.5, 0.0) }
+        repeat(15) { idx ->
+            vm.onHandFrameCaptured(CapturedHandFrame(idx * 33L, hand, null))
+        }
+        vm.stopRecording()
+        assertTrue(vm.uiState.value.canSubmit)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody(
+                    """
+                    {
+                      "contribution": {
+                        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                        "sector": "public_service",
+                        "phraseId": "ps_passport_ready",
+                        "status": "pending",
+                        "version": 1,
+                        "reviewReason": null,
+                        "createdAt": "2026-12-03T10:05:00Z",
+                        "expiresAt": "2027-03-03T10:05:00Z"
+                      },
+                      "withdrawalToken": "withdraw_token_123456789012345678901234"
+                    }
+                    """.trimIndent()
+                )
+        )
+        vm.submitContribution()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isSubmitting && it.receipt != null }
+        }
+        assertNotNull(vm.uiState.value.receipt)
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        vm.withdrawContribution()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isSubmitting && it.isWithdrawn }
+        }
+        assertNull(vm.uiState.value.receipt)
+        assertTrue(vm.uiState.value.isWithdrawn)
+    }
+}
