@@ -1,10 +1,7 @@
 package kg.echosign.mobile.ui.join
 
-import android.view.ViewGroup
 import androidx.camera.core.CameraSelector
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -24,25 +22,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kg.echosign.mobile.R
-import kg.echosign.mobile.capture.CameraPreviewBinder
 import kg.echosign.mobile.capture.QrBarcodeAnalyzer
+import kg.echosign.mobile.ui.components.CameraAnalyzerPreview
 import kg.echosign.mobile.ui.components.CameraPermissionBlock
 import kg.echosign.mobile.ui.components.LanguageToggleRow
-import java.util.concurrent.Executors
 
 @Composable
 fun JoinScreen(
@@ -85,11 +80,18 @@ fun JoinScreen(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .toggleable(
+                    value = state.historyConsent,
+                    role = Role.Checkbox,
+                    onValueChange = viewModel::setHistoryConsent
+                )
         ) {
             Checkbox(
                 checked = state.historyConsent,
-                onCheckedChange = viewModel::setHistoryConsent
+                onCheckedChange = null
             )
             Text(
                 text = stringResource(R.string.join_history_consent),
@@ -148,13 +150,29 @@ fun JoinScreen(
             }
         }
 
-        CameraPermissionBlock(onOpenCards = onOpenCards) {
-            QrScannerPreview(
-                onQrDetected = viewModel::onQrScanned,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-            )
+        if (state.cameraUnavailable) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.camera_unavailable_error),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            CameraPermissionBlock(onOpenCards = onOpenCards) {
+                QrScannerPreview(
+                    onQrDetected = viewModel::onQrScanned,
+                    onCameraUnavailable = viewModel::onCameraUnavailable,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp)
+                )
+            }
         }
 
         OutlinedTextField(
@@ -191,44 +209,23 @@ fun JoinScreen(
 @Composable
 private fun QrScannerPreview(
     onQrDetected: (String) -> Unit,
+    onCameraUnavailable: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember {
-        PreviewView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+    val currentOnQrDetected by rememberUpdatedState(onQrDetected)
+    val currentOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
+
+    CameraAnalyzerPreview(
+        cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
+        createAnalyzer = {
+            QrBarcodeAnalyzer(
+                onQrDetected = { raw -> currentOnQrDetected(raw) },
+                onScanError = { /* Single-frame barcode errors are transient; keep scanning */ }
             )
-        }
-    }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val analyzer = remember {
-        QrBarcodeAnalyzer(onQrDetected = onQrDetected)
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        CameraPreviewBinder.bind(
-            context = context,
-            lifecycleOwner = lifecycleOwner,
-            previewView = previewView,
-            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
-            analyzerExecutor = executor,
-            analyzer = analyzer
-        )
-        onDispose {
-            CameraPreviewBinder.unbindAll(context)
-            analyzer.close()
-            executor.shutdown()
-        }
-    }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            factory = { previewView },
-            modifier = Modifier.fillMaxSize()
-        )
+        },
+        onBindError = { currentOnCameraUnavailable() },
+        modifier = modifier
+    ) {
         Surface(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             modifier = Modifier

@@ -1,9 +1,10 @@
 package kg.echosign.mobile
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -16,7 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,27 +44,42 @@ sealed class AppRoute(val route: String, val labelRes: Int) {
     data object Cards : AppRoute("cards", R.string.nav_cards)
 }
 
+private class EchoSignViewModelFactory(
+    private val container: AppContainer
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return when {
+            modelClass.isAssignableFrom(JoinViewModel::class.java) ->
+                JoinViewModel(container.api, container.sessionStore) as T
+            modelClass.isAssignableFrom(SessionViewModel::class.java) ->
+                SessionViewModel(
+                    api = container.api,
+                    wsClient = container.webSocketClient,
+                    sessionStore = container.sessionStore,
+                    ttsController = container.speechManager,
+                    clockMs = { SystemClock.uptimeMillis() }
+                ) as T
+            modelClass.isAssignableFrom(ContributionViewModel::class.java) ->
+                ContributionViewModel(container.api, container.sessionStore) as T
+            modelClass.isAssignableFrom(CardsViewModel::class.java) ->
+                CardsViewModel(container.phraseCardsRepository, container.sessionStore, container.speechManager) as T
+            else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}
+
 // Корневой граф навигации EchoSign с 4 экранами и переключением локали RU/KY.
 @Composable
 fun EchoSignApp(container: AppContainer) {
     val locale by container.sessionStore.locale.collectAsStateWithLifecycle()
     val activeSession by container.sessionStore.activeSession.collectAsStateWithLifecycle()
 
-    val joinViewModel = remember { JoinViewModel(container.api, container.sessionStore) }
-    val sessionViewModel = remember {
-        SessionViewModel(
-            api = container.api,
-            wsClient = container.webSocketClient,
-            sessionStore = container.sessionStore,
-            ttsController = container.speechManager
-        )
-    }
-    val contributionViewModel = remember {
-        ContributionViewModel(container.api, container.sessionStore)
-    }
-    val cardsViewModel = remember {
-        CardsViewModel(container.phraseCardsRepository, container.sessionStore, container.speechManager)
-    }
+    val vmFactory = remember(container) { EchoSignViewModelFactory(container) }
+    val joinViewModel: JoinViewModel = viewModel(factory = vmFactory)
+    val sessionViewModel: SessionViewModel = viewModel(factory = vmFactory)
+    val contributionViewModel: ContributionViewModel = viewModel(factory = vmFactory)
+    val cardsViewModel: CardsViewModel = viewModel(factory = vmFactory)
 
     EchoSignTheme {
         ProvideAppLocale(localeCode = locale) {
@@ -91,7 +110,7 @@ fun EchoSignApp(container: AppContainer) {
                             selected = currentRoute == AppRoute.Session.route,
                             onClick = { navigateSingleTop(AppRoute.Session.route) },
                             enabled = activeSession != null || currentRoute == AppRoute.Session.route,
-                            icon = { Icon(Icons.Default.Chat, contentDescription = null) },
+                            icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
                             label = { Text(stringResource(AppRoute.Session.labelRes)) }
                         )
                         NavigationBarItem(
@@ -103,7 +122,7 @@ fun EchoSignApp(container: AppContainer) {
                         NavigationBarItem(
                             selected = currentRoute == AppRoute.Cards.route,
                             onClick = { navigateSingleTop(AppRoute.Cards.route) },
-                            icon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
+                            icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
                             label = { Text(stringResource(AppRoute.Cards.labelRes)) }
                         )
                     }

@@ -21,6 +21,7 @@
     <string name="join_connecting">Сессияга туташууда…</string>
     <string name="join_camera_denied_title">Камерага уруксат берилген жок</string>
     <string name="join_camera_denied_desc">QR-кодду сканерлөө үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
+    <string name="join_camera_permanently_denied_desc">Камерага уруксат тутумда өчүрүлгөн. Тиркеменин жөндөөлөрүн ачып, камерага уруксат бериңиз.</string>
     <string name="join_request_camera">Камерага уруксат берүү</string>
     <string name="join_open_settings">Жөндөөлөрдү ачуу</string>
     <string name="join_manual_code_label">Же туташуу кодун киргизиңиз (22 белги)</string>
@@ -57,6 +58,11 @@
     <string name="session_end_button">Аяктоо</string>
     <string name="session_interim_badge">Жазылууда…</string>
     <string name="session_fallback_badge">Түпнуска тили</string>
+    <string name="session_camera_rationale_desc">Жаңсоолорду таануу үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
+    <string name="session_error_dismiss">Жабуу</string>
+    <string name="session_ws_error_temporary">Таануу же которуу убактылуу жеткиликсиз. Карточкаларды колдонуңуз же кийинчерээк кайталаңыз.</string>
+    <string name="session_ws_error_generic">Сессия катасы кетти (%1$s). Аракетти кайталап көрүңүз.</string>
+    <string name="camera_unavailable_error">Камера же таануу убактылуу жеткиликсиз. Кол менен киргизүүнү же карточкаларды колдонуңуз.</string>
 
     <!-- Contribution Screen -->
     <string name="contrib_title">Жаңсоо үлгүсүн жазуу</string>
@@ -79,7 +85,9 @@
     <string name="contrib_withdrawn">Макулдук кайтарылды, үлгү өчүрүлдү.</string>
     <string name="contrib_error_no_hands">Колдор табылган жок же кадрлар өтө аз (15–150 керек). Кайра жазыңыз.</string>
     <string name="contrib_error_no_consent">Жазуу жана жөнөтүү үчүн ачык макулдук керек.</string>
+    <string name="contrib_error_session_required">Үлгүнү жөнөтүү үчүн алгач «Туташуу» бөлүмүнөн сессияга туташыңыз.</string>
     <string name="contrib_error_network">Тармак катасы. Дубликат түзбөстөн кайра жөнөтсөңүз болот.</string>
+    <string name="contrib_camera_rationale_desc">Жаңсоо үлгүсүн жазуу үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
 
     <!-- Offline Cards Screen -->
     <string name="cards_title">Оффлайн-карточкалар</string>

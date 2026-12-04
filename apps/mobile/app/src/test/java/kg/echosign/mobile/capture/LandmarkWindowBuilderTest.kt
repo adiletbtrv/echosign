@@ -82,4 +82,20 @@ class LandmarkWindowBuilderTest {
         now = 2500L // 1500ms elapsed > 1000ms limit
         assertNull(queue.pollFresh())
     }
+
+    @Test
+    fun `skips large empty gaps in O(1) while advancing seq accurately`() {
+        val builder = LandmarkWindowBuilder(sessionOriginMs = 1000L)
+        builder.addFrame(CapturedHandFrame(1010L, validHand(0.2), null))
+
+        // 60 seconds later (120 windows of 500ms: window 0 flushed + 119 empty windows skipped -> window 120)
+        val emitted = builder.addFrame(CapturedHandFrame(61_020L, validHand(0.7), null))
+        assertEquals(1, emitted.size)
+        assertEquals(0, emitted.first().seq)
+
+        val flushed = builder.addFrame(CapturedHandFrame(61_510L, null, null))
+        assertEquals(1, flushed.size)
+        assertEquals(120, flushed.first().seq)
+        assertEquals(60_000L, flushed.first().captureStartMs)
+    }
 }

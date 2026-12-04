@@ -1,10 +1,6 @@
 package kg.echosign.mobile.ui.session
 
-import android.view.ViewGroup
-import androidx.camera.core.CameraSelector
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,24 +19,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kg.echosign.mobile.R
-import kg.echosign.mobile.capture.CameraPreviewBinder
-import kg.echosign.mobile.capture.CapturedHandFrame
-import kg.echosign.mobile.capture.HandLandmarkerAnalyzer
 import kg.echosign.mobile.data.remote.WsConnectionState
 import kg.echosign.mobile.ui.components.CameraPermissionBlock
+import kg.echosign.mobile.ui.components.HandLandmarkerPreview
 import kg.echosign.mobile.ui.components.LanguageToggleRow
-import java.util.concurrent.Executors
 
 @Composable
 fun SessionScreen(
@@ -50,9 +40,16 @@ fun SessionScreen(
     modifier: Modifier = Modifier
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle().value
+    val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
         viewModel.startSessionIfNeeded()
+    }
+
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.messages.lastIndex)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -66,7 +63,7 @@ fun SessionScreen(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -107,6 +104,40 @@ fun SessionScreen(
             }
         }
 
+        state.statusBannerError?.let { bannerError ->
+            val errorText = when (bannerError) {
+                SessionBannerError.CameraUnavailable ->
+                    stringResource(R.string.camera_unavailable_error)
+                SessionBannerError.TemporaryUnavailable ->
+                    stringResource(R.string.session_ws_error_temporary)
+                is SessionBannerError.Protocol ->
+                    stringResource(R.string.session_ws_error_generic, bannerError.code)
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = errorText,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = viewModel::dismissBannerError,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.session_error_dismiss))
+                    }
+                }
+            }
+        }
+
         LanguageToggleRow(
             selectedLocale = state.locale,
             onSelectLocale = viewModel::setLocale
@@ -127,7 +158,10 @@ fun SessionScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Button(
-                        onClick = onNavigateToJoin,
+                        onClick = {
+                            viewModel.prepareForNewConnection()
+                            onNavigateToJoin()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -145,14 +179,25 @@ fun SessionScreen(
                 }
             }
         } else {
-            CameraPermissionBlock(onOpenCards = onNavigateToCards) {
+            CameraPermissionBlock(
+                onOpenCards = onNavigateToCards,
+                rationaleTextRes = R.string.session_camera_rationale_desc
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (state.isCameraActive) R.string.session_camera_active
+                            else R.string.session_camera_paused
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     if (state.isCameraActive) {
-                        HandCameraPreview(
+                        HandLandmarkerPreview(
                             onHandsDetected = viewModel::onHandFrameCaptured,
+                            onUnavailable = { viewModel.onCameraUnavailable() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp)
+                                .height(150.dp)
                         )
                     }
                     Row(
@@ -214,6 +259,7 @@ fun SessionScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -322,53 +368,5 @@ private fun DialogueMessageCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HandCameraPreview(
-    onHandsDetected: (CapturedHandFrame) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember {
-        PreviewView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-    }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val analyzer = remember {
-        HandLandmarkerAnalyzer(
-            context = context,
-            isFrontCamera = true,
-            onHandsDetected = onHandsDetected
-        )
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        CameraPreviewBinder.bind(
-            context = context,
-            lifecycleOwner = lifecycleOwner,
-            previewView = previewView,
-            cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA,
-            analyzerExecutor = executor,
-            analyzer = analyzer
-        )
-        onDispose {
-            CameraPreviewBinder.unbindAll(context)
-            analyzer.close()
-            executor.shutdown()
-        }
-    }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            factory = { previewView },
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }

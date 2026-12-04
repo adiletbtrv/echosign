@@ -24,6 +24,7 @@ class HandLandmarkerAnalyzer(
 ) : ImageAnalysis.Analyzer, Closeable {
 
     private val closed = AtomicBoolean(false)
+    private val detectorLock = Any()
     private var handLandmarker: HandLandmarker? = null
     private var lastTimestampMs: Long = 0L
 
@@ -68,11 +69,6 @@ class HandLandmarkerAnalyzer(
             imageProxy.close()
             return
         }
-        val detector = handLandmarker
-        if (detector == null) {
-            imageProxy.close()
-            return
-        }
 
         try {
             val bitmap = imageProxy.toBitmap()
@@ -80,10 +76,16 @@ class HandLandmarkerAnalyzer(
             if (rotated !== bitmap) {
                 bitmap.recycle()
             }
-            val nowMs = maxOf(SystemClock.uptimeMillis(), lastTimestampMs + 1L)
-            lastTimestampMs = nowMs
             val mpImage = BitmapImageBuilder(rotated).build()
-            detector.detectAsync(mpImage, nowMs)
+            synchronized(detectorLock) {
+                val detector = handLandmarker
+                if (closed.get() || detector == null) {
+                    return
+                }
+                val nowMs = maxOf(SystemClock.uptimeMillis(), lastTimestampMs + 1L)
+                lastTimestampMs = nowMs
+                detector.detectAsync(mpImage, nowMs)
+            }
         } catch (e: Exception) {
             onUnavailable(e.message ?: "Frame analysis error")
         } finally {
@@ -132,8 +134,10 @@ class HandLandmarkerAnalyzer(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
-            handLandmarker?.close()
-            handLandmarker = null
+            synchronized(detectorLock) {
+                runCatching { handLandmarker?.close() }
+                handLandmarker = null
+            }
         }
     }
 }

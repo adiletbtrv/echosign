@@ -59,6 +59,12 @@ android {
         abortOnError = true
         disable += setOf("GradleDependency", "NewerVersionAvailable")
     }
+
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 }
 
 ksp {

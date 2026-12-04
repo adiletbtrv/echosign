@@ -30,14 +30,16 @@ class AndroidSpeechManager(context: Context) : TtsController {
     )
     override val supportedLocales: StateFlow<Map<LocaleCode, Boolean>> = _supportedLocales.asStateFlow()
 
+    @Volatile
     private var isReady = false
     private var tts: TextToSpeech? = null
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        lateinit var createdEngine: TextToSpeech
+        createdEngine = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 isReady = true
-                refreshSupportedLocales()
+                refreshSupportedLocales(createdEngine)
             } else {
                 isReady = false
             }
@@ -61,6 +63,10 @@ class AndroidSpeechManager(context: Context) : TtsController {
                 }
             })
         }
+        tts = createdEngine
+        if (isReady) {
+            refreshSupportedLocales(createdEngine)
+        }
     }
 
     override fun isLocaleSupported(locale: LocaleCode): Boolean {
@@ -73,7 +79,9 @@ class AndroidSpeechManager(context: Context) : TtsController {
             return false
         }
         val targetLocale = resolveJavaLocale(engine, locale) ?: return false
-        engine.language = targetLocale
+        if (engine.setLanguage(targetLocale) < TextToSpeech.LANG_AVAILABLE) {
+            return false
+        }
         selectOfflineVoiceIfAvailable(engine, targetLocale)
 
         val utteranceId = UUID.randomUUID().toString()
@@ -94,11 +102,11 @@ class AndroidSpeechManager(context: Context) : TtsController {
         _isSpeaking.value = false
     }
 
-    private fun refreshSupportedLocales() {
-        val engine = tts ?: return
+    private fun refreshSupportedLocales(engine: TextToSpeech? = tts) {
+        val currentEngine = engine ?: return
         _supportedLocales.value = mapOf(
-            LocaleCode.RU to (resolveJavaLocale(engine, LocaleCode.RU) != null),
-            LocaleCode.KY to (resolveJavaLocale(engine, LocaleCode.KY) != null)
+            LocaleCode.RU to (resolveJavaLocale(currentEngine, LocaleCode.RU) != null),
+            LocaleCode.KY to (resolveJavaLocale(currentEngine, LocaleCode.KY) != null)
         )
     }
 
@@ -107,9 +115,16 @@ class AndroidSpeechManager(context: Context) : TtsController {
             LocaleCode.RU -> listOf(Locale("ru", "RU"), Locale("ru"))
             LocaleCode.KY -> listOf(Locale("ky", "KG"), Locale("ky"))
         }
+        val voices = runCatching { engine.voices }.getOrNull()
         for (candidate in candidates) {
             val availability = engine.isLanguageAvailable(candidate)
             if (availability >= TextToSpeech.LANG_AVAILABLE) {
+                if (!voices.isNullOrEmpty()) {
+                    val matchingVoices = voices.filter { it.locale.language == candidate.language }
+                    if (matchingVoices.isNotEmpty() && matchingVoices.none { !it.isNetworkConnectionRequired }) {
+                        continue
+                    }
+                }
                 return candidate
             }
         }

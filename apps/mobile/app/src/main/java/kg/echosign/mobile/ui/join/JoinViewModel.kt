@@ -26,6 +26,7 @@ data class JoinUiState(
     val historyConsent: Boolean = false,
     val manualCode: String = "",
     val isConnecting: Boolean = false,
+    val cameraUnavailable: Boolean = false,
     val error: JoinError? = null,
     val connectedSessionId: String? = null
 )
@@ -39,6 +40,14 @@ class JoinViewModel(
     val uiState: StateFlow<JoinUiState> = _uiState.asStateFlow()
 
     private var lastSubmittedCode: String? = null
+
+    init {
+        viewModelScope.launch {
+            sessionStore.locale.collect { locale ->
+                _uiState.update { it.copy(locale = locale) }
+            }
+        }
+    }
 
     fun setLocale(locale: LocaleCode) {
         sessionStore.setLocale(locale)
@@ -58,8 +67,12 @@ class JoinViewModel(
         _uiState.update { it.copy(error = null) }
     }
 
+    fun onCameraUnavailable() {
+        _uiState.update { it.copy(cameraUnavailable = true) }
+    }
+
     fun onNavigationHandled() {
-        _uiState.update { it.copy(connectedSessionId = null) }
+        _uiState.update { it.copy(connectedSessionId = null, manualCode = "") }
     }
 
     fun onQrScanned(rawQrValue: String) {
@@ -76,6 +89,7 @@ class JoinViewModel(
     }
 
     fun onManualJoinClicked() {
+        if (_uiState.value.isConnecting) return
         val code = _uiState.value.manualCode.trim()
         if (!QrPayloadParser.isValidJoinCode(code)) {
             _uiState.update { it.copy(error = JoinError.QR_INVALID) }
@@ -85,6 +99,7 @@ class JoinViewModel(
     }
 
     private fun joinWithCode(joinCode: String) {
+        if (_uiState.value.isConnecting) return
         lastSubmittedCode = joinCode
         viewModelScope.launch {
             _uiState.update { it.copy(isConnecting = true, error = null) }
@@ -106,6 +121,7 @@ class JoinViewModel(
                                 session = body.session
                             )
                         )
+                        lastSubmittedCode = null
                         _uiState.update {
                             it.copy(
                                 isConnecting = false,
@@ -116,10 +132,13 @@ class JoinViewModel(
                     } else {
                         _uiState.update { it.copy(isConnecting = false, error = JoinError.NETWORK_ERROR) }
                     }
-                } else if (response.code() == 410 || response.code() == 400) {
-                    _uiState.update { it.copy(isConnecting = false, error = JoinError.QR_UNAVAILABLE) }
                 } else {
-                    _uiState.update { it.copy(isConnecting = false, error = JoinError.NETWORK_ERROR) }
+                    val joinError = when (response.code()) {
+                        400 -> JoinError.QR_INVALID
+                        410 -> JoinError.QR_UNAVAILABLE
+                        else -> JoinError.NETWORK_ERROR
+                    }
+                    _uiState.update { it.copy(isConnecting = false, error = joinError) }
                 }
             } catch (_: Exception) {
                 _uiState.update { it.copy(isConnecting = false, error = JoinError.NETWORK_ERROR) }

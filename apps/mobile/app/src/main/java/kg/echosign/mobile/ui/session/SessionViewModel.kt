@@ -8,6 +8,7 @@ import kg.echosign.mobile.capture.SinglePendingWindowQueue
 import kg.echosign.mobile.data.SessionStore
 import kg.echosign.mobile.data.remote.EchoSignApi
 import kg.echosign.mobile.data.remote.EchoSignWebSocketClient
+import kg.echosign.mobile.data.remote.HttpStatusException
 import kg.echosign.mobile.data.remote.WsConnectionState
 import kg.echosign.mobile.data.remote.dto.LocaleCode
 import kg.echosign.mobile.data.remote.dto.TranslationStatus
@@ -33,6 +34,12 @@ data class DialogueMessage(
     val isLanguageFallback: Boolean = false
 )
 
+sealed interface SessionBannerError {
+    data object CameraUnavailable : SessionBannerError
+    data object TemporaryUnavailable : SessionBannerError
+    data class Protocol(val code: String) : SessionBannerError
+}
+
 data class SessionUiState(
     val locale: LocaleCode = LocaleCode.RU,
     val connectionState: WsConnectionState = WsConnectionState.Disconnected,
@@ -43,7 +50,7 @@ data class SessionUiState(
     val ttsAvailableForLocale: Boolean = false,
     val isSpeaking: Boolean = false,
     val messages: List<DialogueMessage> = emptyList(),
-    val statusBannerError: String? = null
+    val statusBannerError: SessionBannerError? = null
 )
 
 // Управляет активным диалогом: WebSocket-сессией, окнами точек рук, дедупликацией реплик и озвучкой.
@@ -63,21 +70,41 @@ class SessionViewModel(
     )
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
 
+    private var activeSessionId: String? = null
     private var windowBuilder: LandmarkWindowBuilder? = null
     private val pendingQueue = SinglePendingWindowQueue(clockMs)
 
     init {
+        observeLocale()
         observeWebSocket()
         observeTts()
     }
 
     fun startSessionIfNeeded() {
         val creds = sessionStore.activeSession.value ?: return
-        if (windowBuilder == null) {
+        val isNewSession = creds.session.id != activeSessionId
+        if (isNewSession) {
+            activeSessionId = creds.session.id
+            pendingQueue.clear()
             windowBuilder = LandmarkWindowBuilder(clockMs())
-        }
-        val state = wsClient.connectionState.value
-        if (state is WsConnectionState.Disconnected) {
+            _uiState.update {
+                it.copy(
+                    isCameraActive = false,
+                    hasGapWarning = false,
+                    showUncertainPrompt = false,
+                    showNoHandsHint = false,
+                    messages = emptyList(),
+                    statusBannerError = null
+                )
+            }
+            wsClient.connect(
+                sessionId = creds.session.id,
+                fetchTicket = { fetchStreamTicket(creds.session.id, creds.accessToken) }
+            )
+        } else if (wsClient.connectionState.value is WsConnectionState.Disconnected) {
+            if (windowBuilder == null) {
+                windowBuilder = LandmarkWindowBuilder(clockMs())
+            }
             wsClient.connect(
                 sessionId = creds.session.id,
                 fetchTicket = { fetchStreamTicket(creds.session.id, creds.accessToken) }
@@ -101,7 +128,13 @@ class SessionViewModel(
         if (windowBuilder == null) {
             windowBuilder = LandmarkWindowBuilder(clockMs())
         }
-        _uiState.update { it.copy(isCameraActive = true, showNoHandsHint = false) }
+        _uiState.update {
+            it.copy(
+                isCameraActive = true,
+                showNoHandsHint = false,
+                statusBannerError = null
+            )
+        }
     }
 
     fun stopCamera() {
@@ -109,6 +142,19 @@ class SessionViewModel(
             sendOrQueueWindow(window)
         }
         _uiState.update { it.copy(isCameraActive = false) }
+    }
+
+    fun onCameraUnavailable() {
+        _uiState.update {
+            it.copy(
+                isCameraActive = false,
+                statusBannerError = SessionBannerError.CameraUnavailable
+            )
+        }
+    }
+
+    fun dismissBannerError() {
+        _uiState.update { it.copy(statusBannerError = null) }
     }
 
     fun onHandFrameCaptured(frame: CapturedHandFrame) {
@@ -133,13 +179,42 @@ class SessionViewModel(
         ttsController.stop()
     }
 
-    fun endSession() {
-        stopCamera()
+    fun prepareForNewConnection() {
         stopSpeaking()
         pendingQueue.clear()
+        windowBuilder = null
+        activeSessionId = null
+        sessionStore.clearSession()
+        _uiState.update {
+            it.copy(
+                isCameraActive = false,
+                hasGapWarning = false,
+                showUncertainPrompt = false,
+                showNoHandsHint = false,
+                messages = emptyList(),
+                statusBannerError = null
+            )
+        }
+    }
+
+    fun endSession() {
+        stopSpeaking()
+        pendingQueue.clear()
+        windowBuilder = null
+        activeSessionId = null
         val creds = sessionStore.activeSession.value
         wsClient.disconnect("User ended session")
         sessionStore.clearSession()
+        _uiState.update {
+            it.copy(
+                isCameraActive = false,
+                hasGapWarning = false,
+                showUncertainPrompt = false,
+                showNoHandsHint = false,
+                messages = emptyList(),
+                statusBannerError = null
+            )
+        }
         if (creds != null) {
             viewModelScope.launch {
                 runCatching {
@@ -166,10 +241,28 @@ class SessionViewModel(
                     Result.failure(IllegalStateException("Empty stream ticket"))
                 }
             } else {
-                Result.failure(IllegalStateException("HTTP ${response.code()}"))
+                Result.failure(HttpStatusException(response.code(), "HTTP ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun observeLocale() {
+        viewModelScope.launch {
+            sessionStore.locale.collect { locale ->
+                _uiState.update {
+                    it.copy(
+                        locale = locale,
+                        ttsAvailableForLocale = ttsController.isLocaleSupported(locale)
+                    )
+                }
+                if (wsClient.connectionState.value is WsConnectionState.Connected &&
+                    sessionStore.activeSession.value?.session?.mobileLocale != locale
+                ) {
+                    wsClient.sendLocaleUpdate(locale)
+                }
+            }
         }
     }
 
@@ -191,6 +284,10 @@ class SessionViewModel(
                     )
                 }
                 if (connState is WsConnectionState.Connected) {
+                    val desiredLocale = sessionStore.locale.value
+                    if (sessionStore.activeSession.value?.session?.mobileLocale != desiredLocale) {
+                        wsClient.sendLocaleUpdate(desiredLocale)
+                    }
                     pendingQueue.pollFresh()?.let { wsClient.sendLandmarksWindow(it) }
                 }
                 if (connState is WsConnectionState.Ended) {
@@ -233,13 +330,17 @@ class SessionViewModel(
                                     isInterim = false
                                 )
                                 _uiState.update { state ->
-                                    if (state.messages.any { it.id == msg.id }) {
+                                    if (state.messages.any {
+                                            it.id == msg.id && it.author == DialogueAuthor.VISITOR
+                                        }
+                                    ) {
                                         state
                                     } else {
                                         state.copy(
                                             messages = state.messages + msg,
                                             showUncertainPrompt = false,
-                                            showNoHandsHint = false
+                                            showNoHandsHint = false,
+                                            statusBannerError = null
                                         )
                                     }
                                 }
@@ -258,7 +359,11 @@ class SessionViewModel(
                     }
 
                     is WsIncomingEvent.ServerError -> {
-                        _uiState.update { it.copy(statusBannerError = event.payload.message) }
+                        val bannerError = when (event.payload.code) {
+                            "TEMPORARY_UNAVAILABLE" -> SessionBannerError.TemporaryUnavailable
+                            else -> SessionBannerError.Protocol(event.payload.code)
+                        }
+                        _uiState.update { it.copy(statusBannerError = bannerError) }
                     }
 
                     else -> Unit

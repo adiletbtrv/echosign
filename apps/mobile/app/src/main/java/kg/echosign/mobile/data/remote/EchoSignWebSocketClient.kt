@@ -40,6 +40,11 @@ data class WsReceivedItem(
     val isReplay: Boolean
 )
 
+class HttpStatusException(
+    val code: Int,
+    message: String
+) : IllegalStateException(message)
+
 // Клиент WebSocket подпротокола echosign.v1: управляет session.resume, дедупликацией и переподключением.
 class EchoSignWebSocketClient(
     private val okHttpClient: OkHttpClient,
@@ -51,12 +56,15 @@ class EchoSignWebSocketClient(
     companion object {
         const val SUBPROTOCOL = "echosign.v1"
         private val TERMINAL_CLOSE_CODES = setOf(1000, 1008, 4001, 4002, 4003)
+        private val FATAL_HTTP_CODES = setOf(400, 401, 403, 404, 409)
     }
+
+    private val stateLock = Any()
 
     private val _connectionState = MutableStateFlow<WsConnectionState>(WsConnectionState.Disconnected)
     val connectionState: StateFlow<WsConnectionState> = _connectionState.asStateFlow()
 
-    private val _events = MutableSharedFlow<WsReceivedItem>(extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<WsReceivedItem>(extraBufferCapacity = 256)
     val events: SharedFlow<WsReceivedItem> = _events.asSharedFlow()
 
     private var activeSocket: WebSocket? = null
@@ -75,53 +83,65 @@ class EchoSignWebSocketClient(
         initialTicket: String? = null,
         fetchTicket: suspend () -> Result<String>
     ) {
-        disconnectInternal(terminal = false)
-        manualDisconnect = false
-        currentSessionId = sessionId
-        ticketProvider = fetchTicket
-        reconnectAttempt = 0
-        seenReplayableIds.clear()
-        lastReplayableEventId = null
+        synchronized(stateLock) {
+            disconnectInternalLocked(terminal = false)
+            manualDisconnect = false
+            currentSessionId = sessionId
+            ticketProvider = fetchTicket
+            reconnectAttempt = 0
+            seenReplayableIds.clear()
+            lastReplayableEventId = null
 
-        if (initialTicket != null) {
-            openSocket(sessionId, initialTicket)
-        } else {
-            scheduleReconnect(immediate = true)
+            if (initialTicket != null) {
+                openSocketLocked(sessionId, initialTicket)
+            } else {
+                scheduleReconnectLocked(immediate = true)
+            }
         }
     }
 
     fun sendLocaleUpdate(locale: LocaleCode): Boolean {
-        val sessionId = currentSessionId ?: return false
+        val (socket, sessionId) = synchronized(stateLock) {
+            if (_connectionState.value !is WsConnectionState.Connected) return false
+            activeSocket to currentSessionId
+        }
+        if (socket == null || sessionId == null) return false
         val encoded = codec.encodeLocaleUpdate(sessionId, locale).getOrNull() ?: return false
-        return activeSocket?.send(encoded) == true
+        return socket.send(encoded)
     }
 
     fun sendLandmarksWindow(payload: LandmarksWindowPayload): Boolean {
-        if (_connectionState.value !is WsConnectionState.Connected) return false
-        val sessionId = currentSessionId ?: return false
+        val (socket, sessionId) = synchronized(stateLock) {
+            if (_connectionState.value !is WsConnectionState.Connected) return false
+            activeSocket to currentSessionId
+        }
+        if (socket == null || sessionId == null) return false
         val encoded = codec.encodeLandmarksWindow(sessionId, payload).getOrNull() ?: return false
-        return activeSocket?.send(encoded) == true
+        return socket.send(encoded)
     }
 
     fun disconnect(reason: String = "Client closed") {
-        manualDisconnect = true
-        disconnectInternal(terminal = true, reason = reason)
+        synchronized(stateLock) {
+            manualDisconnect = true
+            disconnectInternalLocked(terminal = true, reason = reason)
+        }
     }
 
-    private fun disconnectInternal(terminal: Boolean, reason: String? = null) {
+    private fun disconnectInternalLocked(terminal: Boolean, reason: String? = null) {
         reconnectJob?.cancel()
         reconnectJob = null
         activeSocket?.close(1000, reason ?: "Normal close")
         activeSocket = null
         isReplaying = false
-        if (terminal) {
-            _connectionState.value = WsConnectionState.Ended(1000, reason)
+        pendingGapWarning = false
+        _connectionState.value = if (terminal) {
+            WsConnectionState.Ended(1000, reason)
         } else {
-            _connectionState.value = WsConnectionState.Disconnected
+            WsConnectionState.Disconnected
         }
     }
 
-    private fun openSocket(sessionId: String, ticket: String) {
+    private fun openSocketLocked(sessionId: String, ticket: String) {
         _connectionState.value = if (reconnectAttempt == 0) {
             WsConnectionState.Connecting
         } else {
@@ -137,7 +157,7 @@ class EchoSignWebSocketClient(
         activeSocket = okHttpClient.newWebSocket(request, SocketListener(sessionId))
     }
 
-    private fun scheduleReconnect(immediate: Boolean = false) {
+    private fun scheduleReconnectLocked(immediate: Boolean = false) {
         if (manualDisconnect) return
         val sessionId = currentSessionId ?: return
         val provider = ticketProvider ?: return
@@ -145,36 +165,47 @@ class EchoSignWebSocketClient(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             if (!immediate) {
-                val baseDelay = reconnectDelaysMs[reconnectAttempt.coerceAtMost(reconnectDelaysMs.lastIndex)]
-                val jitter = Random.nextLong(0L, (baseDelay / 4).coerceAtLeast(1L))
-                reconnectAttempt++
-                _connectionState.value = WsConnectionState.Reconnecting(reconnectAttempt)
-                delay(baseDelay + jitter)
+                val delayMs = synchronized(stateLock) {
+                    if (manualDisconnect) return@launch
+                    val baseDelay = reconnectDelaysMs[reconnectAttempt.coerceAtMost(reconnectDelaysMs.lastIndex)]
+                    val jitter = Random.nextLong(0L, (baseDelay / 4).coerceAtLeast(1L))
+                    reconnectAttempt++
+                    _connectionState.value = WsConnectionState.Reconnecting(reconnectAttempt)
+                    baseDelay + jitter
+                }
+                delay(delayMs)
             }
-            if (manualDisconnect) return@launch
+            if (synchronized(stateLock) { manualDisconnect }) return@launch
 
             val ticketResult = provider()
-            ticketResult.fold(
-                onSuccess = { ticket ->
-                    if (!manualDisconnect) {
-                        openSocket(sessionId, ticket)
+            synchronized(stateLock) {
+                if (manualDisconnect || currentSessionId != sessionId) return@synchronized
+                ticketResult.fold(
+                    onSuccess = { ticket ->
+                        openSocketLocked(sessionId, ticket)
+                    },
+                    onFailure = { error ->
+                        if (isFatalTicketError(error)) {
+                            manualDisconnect = true
+                            _connectionState.value = WsConnectionState.Ended(reason = error.message)
+                        } else {
+                            scheduleReconnectLocked(immediate = false)
+                        }
                     }
-                },
-                onFailure = { error ->
-                    if (isFatalTicketError(error)) {
-                        manualDisconnect = true
-                        _connectionState.value = WsConnectionState.Ended(reason = error.message)
-                    } else {
-                        scheduleReconnect(immediate = false)
-                    }
-                }
-            )
+                )
+            }
         }
     }
 
     private fun isFatalTicketError(error: Throwable): Boolean {
+        if (error is HttpStatusException) {
+            return error.code in FATAL_HTTP_CODES
+        }
         val msg = error.message.orEmpty()
-        return msg.contains("401") || msg.contains("403") || msg.contains("404") || msg.contains("409")
+        return msg.contains("HTTP 401") ||
+            msg.contains("HTTP 403") ||
+            msg.contains("HTTP 404") ||
+            msg.contains("HTTP 409")
     }
 
     private inner class SocketListener(
@@ -182,57 +213,71 @@ class EchoSignWebSocketClient(
     ) : WebSocketListener() {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            if (webSocket !== activeSocket) return
-            reconnectAttempt = 0
-            _connectionState.value = WsConnectionState.Resuming
+            synchronized(stateLock) {
+                if (webSocket !== activeSocket) return
+                reconnectAttempt = 0
+                _connectionState.value = WsConnectionState.Resuming
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (webSocket !== activeSocket) return
+            val isCurrent = synchronized(stateLock) { webSocket === activeSocket }
+            if (!isCurrent) return
             val event = codec.decode(text)
             handleIncomingEvent(webSocket, event)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            if (webSocket !== activeSocket) return
+            val isCurrent = synchronized(stateLock) { webSocket === activeSocket }
+            if (!isCurrent) return
             webSocket.close(1003, "Binary unsupported")
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            if (webSocket !== activeSocket) return
-            webSocket.close(code, reason)
+            val isCurrent = synchronized(stateLock) { webSocket === activeSocket }
+            if (!isCurrent) return
+            val safeCode = if (code == 1000 || code in 3000..4999) code else 1000
+            webSocket.close(safeCode, reason)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (webSocket !== activeSocket) return
-            activeSocket = null
-            isReplaying = false
-            if (manualDisconnect || code in TERMINAL_CLOSE_CODES) {
-                manualDisconnect = true
-                _connectionState.value = WsConnectionState.Ended(code, reason)
-            } else {
-                scheduleReconnect(immediate = false)
+            synchronized(stateLock) {
+                if (webSocket !== activeSocket) return
+                activeSocket = null
+                isReplaying = false
+                if (manualDisconnect || code in TERMINAL_CLOSE_CODES) {
+                    manualDisconnect = true
+                    _connectionState.value = WsConnectionState.Ended(code, reason)
+                } else {
+                    scheduleReconnectLocked(immediate = false)
+                }
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (webSocket !== activeSocket) return
-            activeSocket = null
-            isReplaying = false
-            val code = response?.code
-            if (manualDisconnect || code in listOf(401, 403, 404, 409)) {
-                manualDisconnect = true
-                _connectionState.value = WsConnectionState.Ended(code, t.message)
-            } else {
-                scheduleReconnect(immediate = false)
+            synchronized(stateLock) {
+                if (webSocket !== activeSocket) return
+                activeSocket = null
+                isReplaying = false
+                val code = response?.code
+                if (manualDisconnect || (code != null && code in FATAL_HTTP_CODES)) {
+                    manualDisconnect = true
+                    _connectionState.value = WsConnectionState.Ended(code, t.message)
+                } else {
+                    scheduleReconnectLocked(immediate = false)
+                }
             }
         }
 
         private fun handleIncomingEvent(webSocket: WebSocket, event: WsIncomingEvent) {
             when (event) {
                 is WsIncomingEvent.SessionReady -> {
+                    val anchorId = synchronized(stateLock) {
+                        if (webSocket !== activeSocket) return
+                        lastReplayableEventId
+                    }
                     // После session.ready сразу отправляем session.resume с последним примененным ID события.
-                    val resumeMsg = codec.encodeSessionResume(sessionId, lastReplayableEventId).getOrNull()
+                    val resumeMsg = codec.encodeSessionResume(sessionId, anchorId).getOrNull()
                     if (resumeMsg != null) {
                         webSocket.send(resumeMsg)
                     }
@@ -240,53 +285,92 @@ class EchoSignWebSocketClient(
                 }
 
                 is WsIncomingEvent.SessionResumeResult -> {
-                    // Между session.resume.result и первым session.state сервер досылает пропущенные события.
-                    isReplaying = true
-                    pendingGapWarning = event.payload.status == ResumeStatus.GAP
+                    synchronized(stateLock) {
+                        if (webSocket !== activeSocket) return
+                        // Между session.resume.result и первым session.state сервер досылает пропущенные события.
+                        isReplaying = true
+                        pendingGapWarning = event.payload.status == ResumeStatus.GAP
+                    }
                     _events.tryEmit(WsReceivedItem(event, isReplay = false))
                 }
 
                 is WsIncomingEvent.SessionState -> {
-                    // Первый session.state после resume завершает фазу восстановления потока.
-                    val wasReplaying = isReplaying
-                    isReplaying = false
                     val session: SessionDto = event.payload.session
-                    if (session.status.isTerminal) {
-                        manualDisconnect = true
-                        _connectionState.value = WsConnectionState.Ended(reason = session.status.name)
-                    } else if (wasReplaying || _connectionState.value is WsConnectionState.Resuming) {
-                        _connectionState.value = WsConnectionState.Connected(hasGap = pendingGapWarning)
-                        pendingGapWarning = false
+                    var shouldCloseTerminal = false
+                    synchronized(stateLock) {
+                        if (webSocket !== activeSocket) return
+                        // Первый session.state после resume завершает фазу восстановления потока.
+                        val wasReplaying = isReplaying
+                        isReplaying = false
+                        if (session.status.isTerminal) {
+                            manualDisconnect = true
+                            _connectionState.value = WsConnectionState.Ended(reason = session.status.name)
+                            shouldCloseTerminal = true
+                        } else if (wasReplaying || _connectionState.value is WsConnectionState.Resuming) {
+                            _connectionState.value = WsConnectionState.Connected(hasGap = pendingGapWarning)
+                            pendingGapWarning = false
+                        }
+                    }
+                    if (shouldCloseTerminal) {
+                        webSocket.close(1000, "Session ended")
                     }
                     _events.tryEmit(WsReceivedItem(event, isReplay = false))
                 }
 
                 is WsIncomingEvent.TranslationResult -> {
                     val replayable = event.payload.status == TranslationStatus.TRANSLATED
+                    val replayingNow: Boolean
                     if (replayable) {
-                        val isDuplicate = !seenReplayableIds.add(event.id)
+                        val isDuplicate = synchronized(stateLock) {
+                            if (webSocket !== activeSocket) return
+                            replayingNow = isReplaying
+                            val dup = !seenReplayableIds.add(event.id)
+                            if (!dup) {
+                                lastReplayableEventId = event.id
+                            }
+                            dup
+                        }
                         sendAck(webSocket, event.id, if (isDuplicate) "duplicate" else "accepted")
                         if (isDuplicate) return
-                        lastReplayableEventId = event.id
+                    } else {
+                        replayingNow = synchronized(stateLock) { isReplaying }
                     }
-                    _events.tryEmit(WsReceivedItem(event, isReplay = isReplaying))
+                    _events.tryEmit(WsReceivedItem(event, isReplay = replayingNow))
                 }
 
                 is WsIncomingEvent.OperatorMessage -> {
                     val isFinal = event.payload.phase == "final"
+                    val replayingNow: Boolean
                     if (isFinal) {
-                        val isDuplicate = !seenReplayableIds.add(event.id)
+                        val isDuplicate = synchronized(stateLock) {
+                            if (webSocket !== activeSocket) return
+                            replayingNow = isReplaying
+                            val dup = !seenReplayableIds.add(event.id)
+                            if (!dup) {
+                                lastReplayableEventId = event.id
+                            }
+                            dup
+                        }
                         sendAck(webSocket, event.id, if (isDuplicate) "duplicate" else "accepted")
                         if (isDuplicate) return
-                        lastReplayableEventId = event.id
+                    } else {
+                        replayingNow = synchronized(stateLock) { isReplaying }
                     }
-                    _events.tryEmit(WsReceivedItem(event, isReplay = isReplaying))
+                    _events.tryEmit(WsReceivedItem(event, isReplay = replayingNow))
                 }
 
                 is WsIncomingEvent.ServerError -> {
-                    if (event.payload.code == "SESSION_ENDED") {
-                        manualDisconnect = true
-                        _connectionState.value = WsConnectionState.Ended(reason = event.payload.message)
+                    var shouldCloseTerminal = false
+                    synchronized(stateLock) {
+                        if (webSocket !== activeSocket) return
+                        if (event.payload.code == "SESSION_ENDED") {
+                            manualDisconnect = true
+                            _connectionState.value = WsConnectionState.Ended(reason = event.payload.message)
+                            shouldCloseTerminal = true
+                        }
+                    }
+                    if (shouldCloseTerminal) {
+                        webSocket.close(1000, "Session ended")
                     }
                     _events.tryEmit(WsReceivedItem(event, isReplay = false))
                 }

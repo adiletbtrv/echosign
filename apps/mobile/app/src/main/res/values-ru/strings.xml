@@ -21,6 +21,7 @@
     <string name="join_connecting">Подключение к сессии…</string>
     <string name="join_camera_denied_title">Доступ к камере запрещён</string>
     <string name="join_camera_denied_desc">Разрешите доступ к камере для сканирования QR-кода или откройте офлайн-карточки.</string>
+    <string name="join_camera_permanently_denied_desc">Разрешение на камеру отключено в системе. Откройте настройки приложения и включите доступ к камере.</string>
     <string name="join_request_camera">Разрешить камеру</string>
     <string name="join_open_settings">Открыть настройки</string>
     <string name="join_manual_code_label">Или введите код подключения (22 символа)</string>
@@ -57,6 +58,11 @@
     <string name="session_end_button">Завершить</string>
     <string name="session_interim_badge">Печатает…</string>
     <string name="session_fallback_badge">Язык оригинала</string>
+    <string name="session_camera_rationale_desc">Разрешите доступ к камере для распознавания жестов или откройте офлайн-карточки.</string>
+    <string name="session_error_dismiss">Скрыть</string>
+    <string name="session_ws_error_temporary">Распознавание или перевод временно недоступны. Используйте карточки или повторите позже.</string>
+    <string name="session_ws_error_generic">Произошла ошибка сессии (%1$s). Попробуйте повторить действие.</string>
+    <string name="camera_unavailable_error">Камера или распознавание временно недоступны. Используйте ручной ввод или карточки.</string>
 
     <!-- Contribution Screen -->
     <string name="contrib_title">Запись образца жеста</string>
@@ -79,7 +85,9 @@
     <string name="contrib_withdrawn">Согласие отозвано, образец удалён.</string>
     <string name="contrib_error_no_hands">Руки не обнаружены или слишком мало кадров (нужно 15–150). Повторите запись.</string>
     <string name="contrib_error_no_consent">Для записи и отправки необходимо явное согласие.</string>
+    <string name="contrib_error_session_required">Чтобы отправить образец, сначала подключитесь к сессии на вкладке «Подключение».</string>
     <string name="contrib_error_network">Ошибка сети. Вы можете повторить отправку без создания дубликата.</string>
+    <string name="contrib_camera_rationale_desc">Разрешите доступ к камере для записи образца жеста или откройте офлайн-карточки.</string>
 
     <!-- Offline Cards Screen -->
     <string name="cards_title">Офлайн-карточки</string>

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import kg.echosign.mobile.capture.CapturedHandFrame
 import kg.echosign.mobile.capture.LandmarkWindowBuilder
 import kg.echosign.mobile.data.SessionStore
+import kg.echosign.mobile.data.local.PhraseCardEntity
+import kg.echosign.mobile.data.local.SeedPhraseCards
 import kg.echosign.mobile.data.remote.EchoSignApi
 import kg.echosign.mobile.data.remote.dto.ContributionReceiptDto
 import kg.echosign.mobile.data.remote.dto.ContributionSampleDto
@@ -23,6 +25,7 @@ enum class ContributionError {
     CONSENT_REQUIRED,
     INVALID_SAMPLE_LENGTH_OR_NO_HANDS,
     SESSION_REQUIRED,
+    CAMERA_UNAVAILABLE,
     NETWORK_ERROR
 }
 
@@ -30,6 +33,8 @@ data class ContributionUiState(
     val locale: LocaleCode = LocaleCode.RU,
     val sector: SectorCode = SectorCode.PUBLIC_SERVICE,
     val phraseId: String = "ps_passport_ready",
+    val availablePhrases: List<PhraseCardEntity> = emptyList(),
+    val hasActiveSession: Boolean = false,
     val consentAccepted: Boolean = false,
     val isRecording: Boolean = false,
     val recordedFrames: List<LandmarkFrameDto> = emptyList(),
@@ -55,11 +60,25 @@ class ContributionViewModel(
     companion object {
         const val MIN_FRAMES = 15
         const val MAX_FRAMES = 150
+
+        private fun phrasesFor(locale: LocaleCode, sector: SectorCode): List<PhraseCardEntity> {
+            return SeedPhraseCards.starterDeck.filter {
+                it.locale == locale.wireValue && it.sector == sector.wireValue
+            }
+        }
     }
+
+    private val initialLocale = sessionStore.locale.value
+    private val initialSector = SectorCode.PUBLIC_SERVICE
+    private val initialPhrases = phrasesFor(initialLocale, initialSector)
 
     private val _uiState = MutableStateFlow(
         ContributionUiState(
-            locale = sessionStore.locale.value,
+            locale = initialLocale,
+            sector = initialSector,
+            phraseId = initialPhrases.firstOrNull()?.id ?: "ps_passport_ready",
+            availablePhrases = initialPhrases,
+            hasActiveSession = sessionStore.activeSession.value != null,
             receipt = sessionStore.lastContributionReceipt.value
         )
     )
@@ -67,18 +86,59 @@ class ContributionViewModel(
 
     private var draftIdempotencyKey: String = UUID.randomUUID().toString()
 
+    init {
+        viewModelScope.launch {
+            sessionStore.locale.collect { locale ->
+                _uiState.update { state ->
+                    val phrases = phrasesFor(locale, state.sector)
+                    val resolvedPhraseId = if (phrases.any { it.id == state.phraseId }) {
+                        state.phraseId
+                    } else {
+                        phrases.firstOrNull()?.id ?: state.phraseId
+                    }
+                    state.copy(
+                        locale = locale,
+                        availablePhrases = phrases,
+                        phraseId = resolvedPhraseId
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            sessionStore.activeSession.collect { creds ->
+                _uiState.update { state ->
+                    val hasSession = creds != null
+                    state.copy(
+                        hasActiveSession = hasSession,
+                        error = if (hasSession && state.error == ContributionError.SESSION_REQUIRED) {
+                            null
+                        } else {
+                            state.error
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     fun setLocale(locale: LocaleCode) {
         sessionStore.setLocale(locale)
-        _uiState.update { it.copy(locale = locale) }
     }
 
     fun setSector(sector: SectorCode) {
-        val defaultPhrase = when (sector) {
-            SectorCode.PUBLIC_SERVICE -> "ps_passport_ready"
-            SectorCode.HEALTHCARE -> "hc_appointment"
-            SectorCode.BANKING -> "bk_card_blocked"
+        _uiState.update { state ->
+            val phrases = phrasesFor(state.locale, sector)
+            val defaultPhrase = phrases.firstOrNull()?.id ?: when (sector) {
+                SectorCode.PUBLIC_SERVICE -> "ps_passport_ready"
+                SectorCode.HEALTHCARE -> "hc_appointment"
+                SectorCode.BANKING -> "bk_card_blocked"
+            }
+            state.copy(
+                sector = sector,
+                availablePhrases = phrases,
+                phraseId = defaultPhrase
+            )
         }
-        _uiState.update { it.copy(sector = sector, phraseId = defaultPhrase) }
     }
 
     fun setPhraseId(phraseId: String) {
@@ -123,26 +183,39 @@ class ContributionViewModel(
         }
     }
 
-    fun onHandFrameCaptured(frame: CapturedHandFrame) {
-        val current = _uiState.value
-        if (!current.isRecording) return
-        if (current.recordedFrames.size >= MAX_FRAMES) {
-            stopRecording()
-            return
+    fun onCameraUnavailable() {
+        _uiState.update {
+            it.copy(
+                isRecording = false,
+                error = ContributionError.CAMERA_UNAVAILABLE
+            )
         }
+    }
+
+    fun onHandFrameCaptured(frame: CapturedHandFrame) {
         val dto = LandmarkFrameDto(
             left = LandmarkWindowBuilder.sanitizeHand(frame.left),
             right = LandmarkWindowBuilder.sanitizeHand(frame.right)
         )
         val hasHands = dto.left != null || dto.right != null
-        val updatedFrames = current.recordedFrames + dto
-        val updatedHandCount = current.framesWithHands + if (hasHands) 1 else 0
-        val reachedMax = updatedFrames.size >= MAX_FRAMES
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            if (!current.isRecording) return@update current
+            if (current.recordedFrames.size >= MAX_FRAMES) {
+                val invalid = current.framesWithHands == 0
+                return@update current.copy(
+                    isRecording = false,
+                    error = if (invalid) ContributionError.INVALID_SAMPLE_LENGTH_OR_NO_HANDS else current.error
+                )
+            }
+            val updatedFrames = current.recordedFrames + dto
+            val updatedHandCount = current.framesWithHands + if (hasHands) 1 else 0
+            val reachedMax = updatedFrames.size >= MAX_FRAMES
+            val invalidAtMax = reachedMax && updatedHandCount == 0
+            current.copy(
                 recordedFrames = updatedFrames,
                 framesWithHands = updatedHandCount,
-                isRecording = !reachedMax
+                isRecording = !reachedMax,
+                error = if (invalidAtMax) ContributionError.INVALID_SAMPLE_LENGTH_OR_NO_HANDS else current.error
             )
         }
     }
@@ -161,6 +234,7 @@ class ContributionViewModel(
 
     fun submitContribution() {
         val state = _uiState.value
+        if (state.isSubmitting) return
         if (!state.consentAccepted) {
             _uiState.update { it.copy(error = ContributionError.CONSENT_REQUIRED) }
             return
@@ -218,7 +292,9 @@ class ContributionViewModel(
     }
 
     fun withdrawContribution() {
-        val receipt = _uiState.value.receipt ?: return
+        val state = _uiState.value
+        if (state.isSubmitting) return
+        val receipt = state.receipt ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, error = null) }
             try {

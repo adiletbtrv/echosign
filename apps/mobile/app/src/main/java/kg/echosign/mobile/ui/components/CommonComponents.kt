@@ -1,13 +1,20 @@
 package kg.echosign.mobile.ui.components
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,9 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -36,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -44,24 +54,77 @@ import kg.echosign.mobile.R
 import kg.echosign.mobile.data.remote.dto.LocaleCode
 import java.util.Locale
 
+private class LocalizedContextWrapper(
+    base: Context,
+    private val localizedResources: Resources
+) : ContextWrapper(base) {
+    override fun getResources(): Resources = localizedResources
+}
+
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+fun Context.openAppSettings() {
+    val activity = findActivity()
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", packageName, null)
+    ).apply {
+        if (activity == null) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    runCatching {
+        (activity ?: this).startActivity(intent)
+    }
+}
+
 @Composable
 fun ProvideAppLocale(
     localeCode: LocaleCode,
     content: @Composable () -> Unit
 ) {
-    val baseContext = LocalContext.current
+    val currentContext = LocalContext.current
+    val baseContext = remember(currentContext) {
+        (currentContext as? LocalizedContextWrapper)?.baseContext ?: currentContext
+    }
     val baseConfig = LocalConfiguration.current
-    val localizedContext = remember(localeCode, baseContext, baseConfig) {
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
+    val backPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+
+    val localizedResources = remember(localeCode, baseContext, baseConfig) {
         val javaLocale = Locale(localeCode.wireValue)
         val config = Configuration(baseConfig).apply {
             setLocale(javaLocale)
         }
-        baseContext.createConfigurationContext(config)
+        baseContext.createConfigurationContext(config).resources
     }
-    CompositionLocalProvider(
-        LocalContext provides localizedContext,
-        LocalConfiguration provides localizedContext.resources.configuration
+    val wrappedContext = remember(baseContext, localizedResources) {
+        LocalizedContextWrapper(baseContext, localizedResources)
+    }
+
+    val providedValues = remember(
+        wrappedContext,
+        localizedResources,
+        activityResultRegistryOwner,
+        backPressedDispatcherOwner
     ) {
+        buildList<ProvidedValue<*>> {
+            add(LocalContext provides wrappedContext)
+            add(LocalConfiguration provides localizedResources.configuration)
+            if (activityResultRegistryOwner != null) {
+                add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+            }
+            if (backPressedDispatcherOwner != null) {
+                add(LocalOnBackPressedDispatcherOwner provides backPressedDispatcherOwner)
+            }
+        }.toTypedArray()
+    }
+
+    CompositionLocalProvider(*providedValues) {
         content()
     }
 }
@@ -105,30 +168,48 @@ fun LanguageToggleRow(
 @Composable
 fun CameraPermissionBlock(
     onOpenCards: (() -> Unit)? = null,
+    @StringRes rationaleTextRes: Int = R.string.join_camera_denied_desc,
     grantedContent: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var hasPermission by remember {
+    val activity = remember(context) { context.findActivity() }
+
+    var hasPermission by remember(context) {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var isPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
+        if (granted) {
+            isPermanentlyDenied = false
+        } else {
+            val canShowRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.CAMERA
+                )
+            isPermanentlyDenied = !canShowRationale
+        }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasPermission = ContextCompat.checkSelfPermission(
+                val granted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.CAMERA
                 ) == PackageManager.PERMISSION_GRANTED
+                hasPermission = granted
+                if (granted) {
+                    isPermanentlyDenied = false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -154,30 +235,46 @@ fun CameraPermissionBlock(
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = stringResource(R.string.join_camera_denied_desc),
+                    text = stringResource(
+                        if (isPermanentlyDenied) R.string.join_camera_permanently_denied_desc
+                        else rationaleTextRes
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Button(
-                    onClick = { launcher.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(stringResource(R.string.join_request_camera))
-                }
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", context.packageName, null)
-                        )
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(stringResource(R.string.join_open_settings))
+                if (isPermanentlyDenied) {
+                    Button(
+                        onClick = { context.openAppSettings() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.join_open_settings))
+                    }
+                    OutlinedButton(
+                        onClick = { launcher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.join_request_camera))
+                    }
+                } else {
+                    Button(
+                        onClick = { launcher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.join_request_camera))
+                    }
+                    OutlinedButton(
+                        onClick = { context.openAppSettings() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.join_open_settings))
+                    }
                 }
                 if (onOpenCards != null) {
                     OutlinedButton(

@@ -1,10 +1,6 @@
 package kg.echosign.mobile.ui.contribution
 
-import android.view.ViewGroup
-import androidx.camera.core.CameraSelector
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -12,7 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -22,25 +21,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kg.echosign.mobile.R
-import kg.echosign.mobile.capture.CameraPreviewBinder
-import kg.echosign.mobile.capture.HandLandmarkerAnalyzer
 import kg.echosign.mobile.data.remote.dto.SectorCode
 import kg.echosign.mobile.ui.components.CameraPermissionBlock
+import kg.echosign.mobile.ui.components.HandLandmarkerPreview
 import kg.echosign.mobile.ui.components.LanguageToggleRow
-import java.util.concurrent.Executors
 
 @Composable
 fun ContributionScreen(
@@ -88,13 +81,34 @@ fun ContributionScreen(
             }
         }
 
+        if (!state.hasActiveSession) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.contrib_error_session_required),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .toggleable(
+                    value = state.consentAccepted,
+                    role = Role.Checkbox,
+                    onValueChange = viewModel::setConsentAccepted
+                )
         ) {
             Checkbox(
                 checked = state.consentAccepted,
-                onCheckedChange = viewModel::setConsentAccepted
+                onCheckedChange = null
             )
             Text(
                 text = stringResource(R.string.contrib_consent_checkbox),
@@ -107,11 +121,11 @@ fun ContributionScreen(
             text = stringResource(R.string.contrib_sector_label),
             style = MaterialTheme.typography.titleMedium
         )
-        Row(
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            SectorCode.entries.forEach { sector ->
+            items(SectorCode.entries) { sector ->
                 val labelRes = when (sector) {
                     SectorCode.PUBLIC_SERVICE -> R.string.cards_sector_public_service
                     SectorCode.HEALTHCARE -> R.string.cards_sector_healthcare
@@ -121,10 +135,32 @@ fun ContributionScreen(
                     selected = state.sector == sector,
                     onClick = { viewModel.setSector(sector) },
                     label = { Text(stringResource(labelRes)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 )
+            }
+        }
+
+        if (state.availablePhrases.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.contrib_phrase_label),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.availablePhrases.forEach { phrase ->
+                    FilterChip(
+                        selected = state.phraseId == phrase.id,
+                        onClick = { viewModel.setPhraseId(phrase.id) },
+                        label = {
+                            Text(
+                                text = phrase.text,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    )
+                }
             }
         }
 
@@ -132,7 +168,8 @@ fun ContributionScreen(
             val msgRes = when (error) {
                 ContributionError.CONSENT_REQUIRED -> R.string.contrib_error_no_consent
                 ContributionError.INVALID_SAMPLE_LENGTH_OR_NO_HANDS -> R.string.contrib_error_no_hands
-                ContributionError.SESSION_REQUIRED,
+                ContributionError.SESSION_REQUIRED -> R.string.contrib_error_session_required
+                ContributionError.CAMERA_UNAVAILABLE -> R.string.camera_unavailable_error
                 ContributionError.NETWORK_ERROR -> R.string.contrib_error_network
             }
             Surface(
@@ -149,11 +186,15 @@ fun ContributionScreen(
             }
         }
 
-        CameraPermissionBlock(onOpenCards = onOpenCards) {
+        CameraPermissionBlock(
+            onOpenCards = onOpenCards,
+            rationaleTextRes = R.string.contrib_camera_rationale_desc
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.isRecording) {
-                    ContributionCameraPreview(
-                        onFrame = viewModel::onHandFrameCaptured,
+                    HandLandmarkerPreview(
+                        onHandsDetected = viewModel::onHandFrameCaptured,
+                        onUnavailable = { viewModel.onCameraUnavailable() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(200.dp)
@@ -284,53 +325,5 @@ fun ContributionScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ContributionCameraPreview(
-    onFrame: (kg.echosign.mobile.capture.CapturedHandFrame) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember {
-        PreviewView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-    }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val analyzer = remember {
-        HandLandmarkerAnalyzer(
-            context = context,
-            isFrontCamera = true,
-            onHandsDetected = onFrame
-        )
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        CameraPreviewBinder.bind(
-            context = context,
-            lifecycleOwner = lifecycleOwner,
-            previewView = previewView,
-            cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA,
-            analyzerExecutor = executor,
-            analyzer = analyzer
-        )
-        onDispose {
-            CameraPreviewBinder.unbindAll(context)
-            analyzer.close()
-            executor.shutdown()
-        }
-    }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            factory = { previewView },
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }

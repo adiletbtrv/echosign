@@ -71,15 +71,22 @@ class LandmarkWindowBuilder(
         LandmarkFrameDto(left = null, right = null)
     }
 
+    @Synchronized
     fun addFrame(frame: CapturedHandFrame): List<LandmarksWindowPayload> {
         val emitted = mutableListOf<LandmarksWindowPayload>()
         if (frame.timestampMs < currentWindowStartMs) {
             return emitted
         }
 
-        while (frame.timestampMs >= currentWindowStartMs + WINDOW_DURATION_MS) {
+        if (frame.timestampMs >= currentWindowStartMs + WINDOW_DURATION_MS) {
             flushCurrentWindow()?.let { emitted.add(it) }
             currentWindowStartMs += WINDOW_DURATION_MS
+
+            val emptyWindowsToSkip = (frame.timestampMs - currentWindowStartMs) / WINDOW_DURATION_MS
+            if (emptyWindowsToSkip > 0L) {
+                advanceSeq(emptyWindowsToSkip)
+                currentWindowStartMs += emptyWindowsToSkip * WINDOW_DURATION_MS
+            }
         }
 
         val offset = frame.timestampMs - currentWindowStartMs
@@ -93,12 +100,13 @@ class LandmarkWindowBuilder(
         return emitted
     }
 
+    @Synchronized
     fun flushCurrentWindow(): LandmarksWindowPayload? {
         val framesCopy = slots.toList()
         val hasHands = framesCopy.any { it.left != null || it.right != null }
         val seq = nextSeq
         val startOffset = (currentWindowStartMs - sessionOriginMs).coerceAtLeast(0L)
-        nextSeq = if (nextSeq == Int.MAX_VALUE) 0 else nextSeq + 1
+        advanceSeq(1L)
         resetSlots()
 
         if (!hasHands) {
@@ -112,6 +120,11 @@ class LandmarkWindowBuilder(
             captureFormat = "mediapipe_hands_v1",
             frames = framesCopy
         )
+    }
+
+    private fun advanceSeq(steps: Long) {
+        val mod = Int.MAX_VALUE.toLong() + 1L
+        nextSeq = ((nextSeq.toLong() + steps) % mod).toInt()
     }
 
     private fun resetSlots() {
