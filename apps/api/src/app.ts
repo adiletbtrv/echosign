@@ -14,6 +14,7 @@ type Options = {
   replayKey: Buffer
   allowedOrigins: readonly string[]
   crossSiteRefreshCookie?: boolean
+  trustProxy?: boolean | string
   inferenceReady: () => Promise<boolean>
   clock?: Clock
 }
@@ -43,8 +44,10 @@ function requestError(error: unknown): ApiError {
   }
 }
 
-export function buildApp({ pool, replayKey, allowedOrigins, crossSiteRefreshCookie, inferenceReady, clock = Date.now }: Options) {
-  const app = Fastify({ bodyLimit: 16_384, genReqId: () => randomUUID(), requestIdHeader: false })
+export function buildApp({
+  pool, replayKey, allowedOrigins, crossSiteRefreshCookie, inferenceReady, trustProxy = false, clock = Date.now,
+}: Options) {
+  const app = Fastify({ bodyLimit: 16_384, trustProxy, genReqId: () => randomUUID(), requestIdHeader: false })
   const auth = new Auth(pool, clock, crossSiteRefreshCookie)
   const sessions = new Sessions(pool, replayKey, clock)
   const tickets = new StreamTickets(pool, clock)
