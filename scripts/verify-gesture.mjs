@@ -63,14 +63,15 @@ async function request(origin, path, expectedStatus, { token, data, idempotencyK
   }).catch(() => { throw new AmbiguousResponse(path + ' request failed.') })
   if (response.status !== expectedStatus) {
     await response.body?.cancel().catch(() => {})
-    throw new CheckFailed(path + ' returned HTTP ' + response.status + ', expected ' + expectedStatus + '.')
+    const Failure = idempotencyKey && [502, 504].includes(response.status) ? AmbiguousResponse : CheckFailed
+    throw new Failure(path + ' returned HTTP ' + response.status + ', expected ' + expectedStatus + '.')
   }
   if (expectedStatus !== 204) {
     return response.json().catch(() => { throw new AmbiguousResponse(path + ' did not return JSON.') })
   }
 }
 
-async function createSession(origin, token) {
+export async function createSession(origin, token) {
   const options = {
     token,
     idempotencyKey: randomUUID(),
@@ -271,9 +272,11 @@ async function run() {
   console.log(JSON.stringify({ windows: cases.length, qrReuseRejected: true, sessionClosed: true, loggedOut: true }))
 }
 
-try {
-  await run()
-} catch (error) {
-  console.error(error instanceof CheckFailed ? error.message : 'Gesture smoke failed unexpectedly.')
-  process.exitCode = 1
+if (import.meta.main) {
+  try {
+    await run()
+  } catch (error) {
+    console.error(error instanceof CheckFailed ? error.message : 'Gesture smoke failed unexpectedly.')
+    process.exitCode = 1
+  }
 }
