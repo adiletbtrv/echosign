@@ -1,6 +1,6 @@
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 import onnxruntime as ort
@@ -38,6 +38,9 @@ class Manifest(Model):
     onnx_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
     confidence_threshold: Annotated[Confidence, Field(gt=0)]
     labels: Annotated[list[Label], Field(min_length=2)]
+    encoding: Literal["landmarks_v1", "pose_v1"] = "landmarks_v1"
+    background_logit: bool = False
+    minimum_frames: Annotated[int, Field(ge=1, le=FRAME_COUNT)] = 1
 
     @model_validator(mode="after")
     def unique_glosses(self):
@@ -46,20 +49,47 @@ class Manifest(Model):
         return self
 
 
-def features(frames: Window) -> NDArray[np.float32]:
-    result = np.zeros((FRAME_COUNT, 2, HAND_SIZE), dtype=np.float32)
+# Joint pairs follow the landmark order of MediaPipe Hands.
+PARENTS = (0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19)
+
+
+def pose_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
+    """Three temporal bins of finger directions, normalized shape and wrist position."""
+    order = np.argsort(points[..., 0, 0], axis=2, kind="stable")
+    points = np.take_along_axis(points, order[..., None, None], axis=2)
+    wrist = points[..., 0, :]
+    root = points - wrist[..., None, :]
+    scale = np.linalg.norm(root, axis=-1).max(axis=-1)
+    edge = points[..., 1:, :] - points[..., PARENTS, :]
+    edge /= np.maximum(np.linalg.norm(edge, axis=-1, keepdims=True), 1e-6)
+    root /= np.maximum(scale[..., None, None], 1e-6)
+    shape = (*scale.shape, -1)
+    values = np.concatenate(
+        [edge.reshape(shape), root.reshape(shape) * 1.3, wrist * 5], axis=-1
+    )
+    values[~np.isfinite(scale) | (scale < 1e-5)] = 0
+    return values.reshape(len(points), 3, 5, -1).mean(axis=2).reshape(len(points), -1)
+
+
+def window_points(frames: Window) -> NDArray[np.float32]:
+    points = np.full((1, FRAME_COUNT, 2, 21, 3), np.nan, dtype=np.float32)
     for index, frame in enumerate(frames):
         for slot, hand in enumerate((frame.left, frame.right)):
-            if hand is None:
-                continue
-            points = np.asarray(hand, dtype=np.float32)
-            centered = points - points[0]
-            scale = np.linalg.norm(centered, axis=1).max()
-            if scale < 1e-5:
-                continue
-            result[index, slot, :63] = (centered / scale).reshape(-1)
-            result[index, slot, 63:66] = points[0]
-            result[index, slot, -1] = 1
+            if hand is not None:
+                points[0, index, slot] = hand
+    return points
+
+
+def features(frames: Window) -> NDArray[np.float32]:
+    points = window_points(frames)
+    wrist = points[..., 0, :]
+    centered = points - wrist[..., None, :]
+    scale = np.linalg.norm(centered, axis=-1).max(axis=-1)
+    present = np.isfinite(scale) & (scale >= 1e-5)
+    result = np.zeros((*scale.shape, HAND_SIZE), dtype=np.float32)
+    result[present, :63] = (centered[present] / scale[present, None, None]).reshape(-1, 63)
+    result[present, 63:66] = wrist[present]
+    result[present, -1] = 1
     return result.reshape(FEATURE_COUNT)
 
 
@@ -82,7 +112,8 @@ class Recognizer:
         if len(inputs) != 1 or inputs[0].name != INPUT_NAME or inputs[0].type != "tensor(float)":
             raise ValueError("Model must have one float landmarks input")
         recognizer = cls(manifest, session)
-        recognizer.probabilities(np.zeros(FEATURE_COUNT, dtype=np.float32))
+        width = 3 * 2 * 126 if manifest.encoding == "pose_v1" else FEATURE_COUNT
+        recognizer.probabilities(np.zeros(width, dtype=np.float32))
         return recognizer
 
     def probabilities(self, vector: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -90,7 +121,7 @@ class Recognizer:
             self.session.run([OUTPUT_NAME], {INPUT_NAME: vector[None, :]})[0]
         )
         if (
-            probabilities.shape != (1, len(self.manifest.labels))
+            probabilities.shape != (1, len(self.manifest.labels) + int(self.manifest.background_logit))
             or not np.isfinite(probabilities).all()
             or not ((probabilities >= 0) & (probabilities <= 1)).all()
             or not np.isclose(probabilities.sum(), 1.0, atol=1e-4)
@@ -99,11 +130,17 @@ class Recognizer:
         return probabilities[0]
 
     def predict(self, request: InferenceRequest) -> InferenceResult:
-        vector = features(request.frames)
+        if self.manifest.encoding == "pose_v1":
+            points = window_points(request.frames)
+            vector = pose_features(points)[0]
+            visible = np.isfinite(points[0, :, :, 0, 0]).any(axis=1)
+        else:
+            vector = features(request.frames)
+            visible = vector.reshape(FRAME_COUNT, 2, HAND_SIZE)[:, :, -1].any(axis=1)
         if not vector.any():
             return InferenceResult(status="no_hands")
         probabilities = self.probabilities(vector)
-        index = int(probabilities.argmax())
+        index = int(probabilities[:len(self.manifest.labels)].argmax())
         label = self.manifest.labels[index]
         confidence = float(probabilities[index])
         result = {
@@ -112,7 +149,11 @@ class Recognizer:
         }
         if request.sector not in label.sectors:
             return InferenceResult(status="uncertain", reason="out_of_scope", **result)
-        if confidence < self.manifest.confidence_threshold:
+        if (
+            confidence < self.manifest.confidence_threshold
+            or (self.manifest.background_logit and probabilities[-1] >= confidence)
+            or visible.sum() < self.manifest.minimum_frames
+        ):
             return InferenceResult(status="uncertain", reason="low_confidence", **result)
         return InferenceResult(
             status="translated",
