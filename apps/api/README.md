@@ -2,6 +2,10 @@
 
 Node.js 24, TypeScript strict, Fastify, Zod и PostgreSQL. Форматы описаны в [OpenAPI](../../docs/openapi.yaml) и [протоколе WebSocket](../../docs/ws-protocol.md).
 
+## Доступ на стенд
+
+На [стенде](../../docs/RELEASE_CHECKLIST.md) сотрудника добавляет администратор через `src/provision-staff.ts`. Для оператора используйте `STAFF_ROLE=operator`, для проверки образцов - `STAFF_ROLE=reviewer`. Сверьте организацию перед созданием. Учетные данные передайте лично. Если доступ утерян, обратитесь к администратору. Публичной регистрации и самостоятельного сброса пароля в API нет. Посетитель получает доступ к одной сессии по QR.
+
 ## Локальный запуск
 
 Из корня репозитория запустите PostgreSQL, API и Web одной командой. Нужны Node.js 24 и утилиты PostgreSQL 17 в `PATH` или в каталоге `PG_BIN`.
@@ -29,7 +33,7 @@ node --env-file-if-exists=.env scripts/local.mjs
 - Для поддоменов одного сайта оставьте `AUTH_CROSS_SITE_REFRESH_COOKIE=false`. Для разных сайтов включите `true`. API выдаст host-only cookie с `Secure`, `HttpOnly`, `SameSite=None` и `Partitioned`. Если браузер блокирует сторонние cookie и не поддерживает CHIPS, разместите Web и API на одном сайте или проксируйте `/v1` и WebSocket через origin консоли.
 - При общем origin оставьте `VITE_API_ORIGIN` пустым, настройте прокси `/v1` с поддержкой Upgrade и добавьте origin консоли в список API.
 
-Отдельной серверной роли PostgreSQL выдайте `USAGE` на схему `echosign`, `SELECT` на `echosign.staff`, `SELECT, INSERT` на `echosign.staff_access`, `SELECT, INSERT, UPDATE` на `echosign.staff_login`, `echosign.staff_refresh`, `echosign.counter_session` и `echosign.idempotency`. Для `echosign.stream_ticket` нужны `SELECT, INSERT, DELETE` и `UPDATE (digest)` для блокировки просроченных записей во время очистки. Оставьте схему закрытой для Supabase Data API. Учетные записи для миграций и добавления сотрудников держите отдельно от роли API.
+После миграции 003 настройте ограниченную роль PostgreSQL по [скрипту доступа](scripts/setup-staging-role.sql). Скрипт задает права на таблицы сессий, билетов, сообщений, аналитики, образцов и аудита, включая ограничения на обновление отдельных столбцов. Оставьте схему закрытой для Supabase Data API. Учетные записи для миграций и добавления сотрудников держите отдельно от роли API.
 
 ## WebSocket
 
