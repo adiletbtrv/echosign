@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>EchoSign - проверка жестов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f1;color:#162f30;font:17px/1.52 system-ui,sans-serif}
+main{width:min(100%,640px);margin:auto;padding:26px clamp(18px,5vw,34px) 52px}
+header,li,.row{display:flex;gap:14px;align-items:center;justify-content:space-between}
+header{font-size:21px;font-weight:720;letter-spacing:-.8px;margin-bottom:38px}
+.brand{display:flex;gap:9px;align-items:center}svg{background:#075947;color:#dcff97;border-radius:12px}
+.tag{border:1px solid #b2c6bc;padding:6px 10px;border-radius:100px;font-size:13px;letter-spacing:0}
+h1{font-size:clamp(34px,8vw,49px);line-height:1.08;letter-spacing:-.045em;margin:0 0 15px}
+p{margin:0 0 20px;color:#415a56}button{cursor:pointer;border:0;display:flex;justify-content:space-between;align-items:center;background:#075947;color:white;border-radius:15px;padding:16px 20px;width:100%;font:inherit;font-weight:650}
+button:disabled{opacity:.7}button span{color:#deffa5;font-size:23px;line-height:1}a:focus-visible,button:focus-visible{outline:4px solid #bd631c;outline-offset:4px}
+section{border-radius:20px;padding:20px;background:white;border:1px solid #dce5df;margin:21px 0}
+h2{margin:0;font-size:20px;letter-spacing:-.5px}ul{list-style:none;margin:10px 0 0;padding:0}
+li{padding:14px 0;border-top:1px solid #e3e9e4}li:last-child{padding-bottom:0}
+small,.fine{font-size:14px;line-height:1.5;color:#435d57;display:block}.pass{color:#08634e}.fail{color:#983623}
+#msg{margin:12px 0 0;font-weight:650}.row{margin:16px 0;align-items:flex-start}.row div{flex:1}
+strong{font-size:26px;letter-spacing:-1px;display:block;font-variant-numeric:tabular-nums}
+a{color:#075947;text-underline-offset:4px}footer{font-size:15px}footer a{display:inline-block;padding:10px 8px 10px 0}
+</style>
+<main>
+<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 44 44" width="42" height="42"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3.6" d="M10 20v5m6-12v18m6-22v26m6-19v12m6-9v6"/></svg>EchoSign</div><span class="tag">Тестовый стенд</span></header>
+<h1>Проверка жестов</h1>
+<p>Запустите распознавание пяти записанных примеров. Камера и микрофон не нужны. Проверка работает отдельно от приложения Android.</p>
+<button id="run">Проверить распознавание <span aria-hidden="true">→</span></button>
+<div role="status" id="msg"></div>
+<section id="results" hidden><h2>Ответы сервиса</h2><ul id="rows"></ul></section>
+<section><h2>Как часто сервис ошибается</h2>
+<div class="row"><div><strong>8 из 23</strong><small>знакомых жестов распознаны верно</small></div><div><strong>17 из 4 753</strong><small>чужих жестов получили неверный перевод</small></div></div>
+<div class="fine">На тесте с 53 исполнителями сервис выдал 25 переводов. Верными оказались 8. Пять примеров выше специально подобраны для проверки работы сервиса. По ним нельзя судить о точности.</div></section>
+<footer>Данные <a href="https://github.com/hukenovs/slovo">Slovo, А. Капитанов и соавторы</a> · <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf">Условия использования</a>
+<small>slovo-isolated-4-v1 · 14 декабря 2026</small></footer>
+</main>
+<script>
+const run=document.querySelector('#run'),msg=document.querySelector('#msg'),rows=document.querySelector('#rows'),panel=document.querySelector('#results')
+run.onclick=async()=>{
+ run.disabled=true
+ rows.replaceChildren()
+ panel.hidden=true
+ msg.className=''
+ msg.textContent='Сервер обрабатывает примеры…'
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000)
+ try{
+  const r=await fetch('/api/check',{cache:'no-store',signal:controller.signal})
+  if(!r.ok) throw Error()
+  const data=await r.json()
+  if(data.version!=='slovo-isolated-4-v1'||data.results.length!==5) throw Error()
+  let count=0
+  for(const item of data.results){
+   const li=document.createElement('li'),label=document.createElement('div'),detail=document.createElement('small'),status=document.createElement('b')
+   label.textContent=item.translations?.ru??(item.status==='uncertain'?'Неизвестный жест':'Руки вне кадра')
+   detail.textContent=item.translations?.ky??(item.status==='uncertain'?'Недостаточно уверенности':'Перевода нет')
+   if(item.translations) detail.lang='ky'
+   status.className=item.ok?'pass':'fail'
+   status.textContent=item.ok?'Пройдено':'Ошибка'
+   if(item.ok) count++
+   label.append(detail)
+   li.append(label,status)
+   rows.append(li)
+  }
+  msg.textContent='Совпало с ожиданием '+count+' из 5'
+  msg.className=count===5?'pass':'fail'
+  panel.hidden=false
+ }catch{msg.textContent='Сервер не ответил. Повторите проверку.';msg.className='fail'}
+ finally{clearTimeout(timer);run.disabled=false}
+}
+</script>
+</html>

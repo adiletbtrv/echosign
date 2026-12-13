@@ -54,6 +54,12 @@ PARENTS = (0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19)
 
 
 def pose_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
+    return _encode_pose(points)[0]
+
+
+def _encode_pose(
+    points: NDArray[np.float32],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
     """Three temporal bins of finger directions, normalized shape and wrist position."""
     order = np.argsort(points[..., 0, 0], axis=2, kind="stable")
     points = np.take_along_axis(points, order[..., None, None], axis=2)
@@ -67,8 +73,10 @@ def pose_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
     values = np.concatenate(
         [edge.reshape(shape), root.reshape(shape) * 1.3, wrist * 5], axis=-1
     )
-    values[~np.isfinite(scale) | (scale < 1e-5)] = 0
-    return values.reshape(len(points), 3, 5, -1).mean(axis=2).reshape(len(points), -1)
+    valid = np.isfinite(scale) & (scale >= 1e-5)
+    values[~valid] = 0
+    vectors = values.reshape(len(points), 3, 5, -1).mean(axis=2).reshape(len(points), -1)
+    return vectors, valid.any(axis=2)
 
 
 def window_points(frames: Window) -> NDArray[np.float32]:
@@ -132,8 +140,8 @@ class Recognizer:
     def predict(self, request: InferenceRequest) -> InferenceResult:
         if self.manifest.encoding == "pose_v1":
             points = window_points(request.frames)
-            vector = pose_features(points)[0]
-            visible = np.isfinite(points[0, :, :, 0, 0]).any(axis=1)
+            vectors, masks = _encode_pose(points)
+            vector, visible = vectors[0], masks[0]
         else:
             vector = features(request.frames)
             visible = vector.reshape(FRAME_COUNT, 2, HAND_SIZE)[:, :, -1].any(axis=1)

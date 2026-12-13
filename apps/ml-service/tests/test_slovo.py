@@ -52,6 +52,7 @@ def sample(direction, *, reverse=False, count=15):
 
 def test_pose_model_rejects_unseen_and_partial_windows(tmp_path):
     poses = [pose_features(window_points(sample(d).frames)) for d in [1, -1]]
+    poses[0] = np.vstack([poses[0], pose_features(window_points(sample(1, count=11).frames))])
     weights = export(poses, np.array([10.0, 10.0]))
     labels = [
         Label(
@@ -79,6 +80,10 @@ def test_pose_model_rejects_unseen_and_partial_windows(tmp_path):
     assert model.predict(sample(-1)).glosses == ["two"]
     assert model.predict(sample(1, count=0)).status == "no_hands"
     assert model.predict(sample(1, count=7)).status == "uncertain"
+    padded = sample(1, count=11)
+    for frame in padded.frames[11:]:
+        frame.left = [(0.0, 0.0, 0.0)] * 21
+    assert model.predict(padded).status == "uncertain"
     unknown = sample(1)
     for frame in unknown.frames:
         frame.left = [(0.5, 0.3 + i / 100, 0.0) for i in range(21)]
