@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
+import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -272,7 +273,7 @@ async function run() {
   console.log(JSON.stringify({ windows: cases.length, qrReuseRejected: true, sessionClosed: true, loggedOut: true }))
 }
 
-if (import.meta.main) {
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   try {
     await run()
   } catch (error) {

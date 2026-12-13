@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { createSession } from './verify-gesture.mjs'
 
 const origin = new URL('https://example.test')
@@ -34,3 +36,10 @@ for (const [status, calls] of [[409, 1], [429, 1], [504, 2]]) {
     assert.equal(mock.mock.callCount(), calls)
   })
 }
+
+test('direct CLI invocation cannot silently pass without a fixture', () => {
+  const script = fileURLToPath(new URL('./verify-gesture.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', windowsHide: true })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /Provide a fixture path/)
+})
