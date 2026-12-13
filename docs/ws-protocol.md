@@ -2,7 +2,7 @@
 
 The [REST contract](openapi.yaml) defines authentication and ticket issuance. Transport follows [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html). The application subprotocol is `echosign.v1`.
 
-The initial ES-05 runtime keeps live fan-out, replay and deduplication on one API process. Route both WebSocket participants and reconnects to that process. PostgreSQL enforces one use per ticket across API processes. Model inference, quick phrase lookup, automatic localization and durable history are staged separately. Until those services are ready, an empty landmark window returns `no_hands`, a nonempty window or a quick phrase reports `TEMPORARY_UNAVAILABLE`, and final text can use its source locale with the existing fallback flag.
+The initial ES-05 runtime keeps live fan-out, replay and deduplication on one API process. Route both WebSocket participants and reconnects to that process. PostgreSQL enforces one use per ticket across API processes. An empty window returns `no_hands`. The API forwards nonempty windows to the configured private inference endpoint and reports `TEMPORARY_UNAVAILABLE` when the model cannot serve them. Final text can use its source locale with the fallback flag. Durable history is disabled.
 
 ## Connection and session
 

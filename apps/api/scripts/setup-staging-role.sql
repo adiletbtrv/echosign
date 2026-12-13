@@ -33,5 +33,10 @@ GRANT SELECT, INSERT ON echosign.staff_access TO echosign_api;
 GRANT SELECT, INSERT, UPDATE ON echosign.staff_login, echosign.staff_refresh,
   echosign.counter_session, echosign.idempotency TO echosign_api;
 GRANT SELECT, INSERT, DELETE, UPDATE (digest) ON echosign.stream_ticket TO echosign_api;
+GRANT SELECT, INSERT, UPDATE (windows, uncertain_windows) ON echosign.inference_measurement TO echosign_api;
+GRANT SELECT, INSERT, DELETE, UPDATE (resolution, version) ON echosign.uncertain_gesture TO echosign_api;
+GRANT SELECT, INSERT, DELETE, UPDATE (review_reason, version, removed_at, sample) ON echosign.contribution TO echosign_api;
+GRANT SELECT, INSERT ON echosign.contribution_sample_audit TO echosign_api;
+GRANT SELECT, INSERT, DELETE ON echosign.session_message TO echosign_api;
 
 COMMIT;

@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import { apiOrigin } from "./api-origin";
+import { serverNow, syncClock } from "./server-clock";
 import {
   errorEnvelopeSchema,
   sessionQrSchema,
@@ -52,12 +53,13 @@ async function request(path: string, init: RequestInit = {}, bearer?: string) {
   try {
     const url = apiOrigin ? new URL(path, apiOrigin) : path;
     response = await fetch(url, {
-      ...init, headers, credentials: apiOrigin ? "include" : "same-origin", cache: "no-store",
+      ...init, signal: init.signal ?? AbortSignal.timeout(15_000), headers, credentials: apiOrigin ? "include" : "same-origin", cache: "no-store",
     });
   } catch {
     throw new ApiError(0, null);
   }
 
+  syncClock(response.headers.get("Date"));
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const parsed = errorEnvelopeSchema.safeParse(body);
@@ -101,7 +103,7 @@ function isUnauthorized(error: unknown) {
 }
 
 function usable(access: StaffAccess) {
-  return Date.parse(access.expiresAt) > Date.now() + refreshMarginMs;
+  return Date.parse(access.expiresAt) > serverNow() + refreshMarginMs;
 }
 
 class OperatorApi {
@@ -153,13 +155,7 @@ class OperatorApi {
     }
   }
 
-  async #acceptAccess(access: StaffAccess, accessVersion: string | null) {
-    if (access.user.role !== "operator") {
-      this.#setAccess(null);
-      await this.#revoke(access);
-      this.#changeLoginVersion();
-      throw new ApiError(403, "FORBIDDEN");
-    }
+  #acceptAccess(access: StaffAccess, accessVersion: string | null) {
     this.#setAccess(access, accessVersion);
     return access;
   }
@@ -258,7 +254,15 @@ class OperatorApi {
     }
   }
 
-  createSession(input: { sector: Sector; operatorLocale: Locale }, idempotencyKey: string) {
+  readReport<T>(path: string, schema: ZodType<T>, signal: AbortSignal) {
+    return this.#authorized(path, { signal }, schema);
+  }
+
+  submitReview<T>(path: string, input: Record<string, string | number>, schema: ZodType<T>) {
+    return this.#authorized(path, { method: "PATCH", body: JSON.stringify(input) }, schema);
+  }
+
+  createSession(input: { sector: Sector; operatorLocale: Locale; historyRequested: boolean }, idempotencyKey: string) {
     return this.#authorized("/v1/sessions", {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },

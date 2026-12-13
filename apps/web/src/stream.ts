@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { serverNow } from "./server-clock";
 import { apiOrigin } from "./api-origin";
 import { localeSchema, sessionSchema, type Locale, type Session } from "./contracts";
 
@@ -50,7 +51,7 @@ const serverEventSchema = z.discriminatedUnion("type", [
       phase: z.enum(["interim", "final"]),
       locale: localeSchema,
       text: textSchema,
-      phraseId: idSchema.nullable(),
+      phraseId: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/).nullable(),
       sourceLocale: localeSchema,
       sourceText: textSchema,
       languageFallback: z.boolean(),
@@ -87,11 +88,11 @@ type OutgoingPayload =
     payload: {
       messageId: string;
       locale: Locale;
-      source: MessageSource;
       phase: "final";
-      text: string;
-      phraseId: null;
-    };
+    } & (
+      | { source: MessageSource; text: string; phraseId: null }
+      | { source: "quick_phrase"; text: null; phraseId: string }
+    );
   };
 type OutgoingEvent = OutgoingPayload & { v: 1; id: string; sessionId: string };
 type Timer = ReturnType<typeof setTimeout>;
@@ -144,7 +145,7 @@ export class SessionStream {
       this.stop();
       return;
     }
-    this.expiryTimer = setTimeout(() => this.expireIfDue(), Date.parse(this.session.expiresAt) - Date.now());
+    this.scheduleExpiry();
     this.options.onStatus("connecting");
     void this.connect();
   }
@@ -176,8 +177,22 @@ export class SessionStream {
     });
   }
 
+  sendPhrase(phraseId: string, locale: Locale) {
+    if (this.session.status !== "active") return false;
+    return this.enqueue({
+      type: "operator.message",
+      payload: { messageId: crypto.randomUUID(), phase: "final", locale, source: "quick_phrase", text: null, phraseId },
+    });
+  }
+
+  private scheduleExpiry() {
+    this.expiryTimer = setTimeout(() => {
+      if (!this.stopped && !this.expireIfDue()) this.scheduleExpiry();
+    }, Math.max(1, Math.ceil(Date.parse(this.session.expiresAt) - serverNow())));
+  }
+
   private expireIfDue() {
-    if (this.stopped || Date.now() < Date.parse(this.session.expiresAt)) return false;
+    if (this.stopped || serverNow() < Date.parse(this.session.expiresAt)) return false;
     this.applyState({ ...this.session, status: "expired", endedAt: this.session.expiresAt });
     return true;
   }

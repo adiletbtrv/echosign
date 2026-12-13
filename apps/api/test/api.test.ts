@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import type { LightMyRequestResponse } from 'fastify'
 import { Pool } from 'pg'
 import { buildApp } from '../src/app.ts'
+import { Analytics } from '../src/analytics.ts'
 import { hashPassword, token } from '../src/credentials.ts'
 
 if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a migrated test database.')
@@ -121,6 +122,124 @@ test('health and readiness have the contract shape and keep dependency errors pr
   } finally {
     await api.close()
   }
+})
+
+test('phrase decks are filtered and cached by locale and sector', async () => {
+  const url = '/v1/phrase-cards?locale=ky&sector=public_service'
+  const response = await app.inject(url)
+  assert.equal(response.statusCode, 200)
+  const etag = response.headers.etag
+  assert.equal(typeof etag, 'string')
+  const deck = response.json<{ locale: string; cards: { id: string; sector: string }[] }>()
+  assert.equal(deck.locale, 'ky')
+  assert.ok(deck.cards.some(card => card.id === 'ps_passport_ready'))
+  assert.ok(deck.cards.every(card => card.sector === 'public_service'))
+  assert.equal((await app.inject({ url, headers: { 'if-none-match': etag } })).statusCode, 304)
+  assert.equal((await app.inject({ url: url.replace('ky', 'ru'), headers: { 'if-none-match': etag } })).statusCode, 200)
+})
+
+test('contributions enforce consent, one review, audit and physical sample removal', async () => {
+  const operatorToken = (await signIn()).accessToken
+  const reviewerToken = (await signIn(reviewer.email)).accessToken
+  const teammateToken = (await signIn(teammate.email)).accessToken
+  const externalToken = (await signIn(external.email)).accessToken
+  const restricted = process.env.RESTRICTED_TEST_DATABASE_URL
+  const rolePool = restricted ? new Pool({ connectionString: restricted }) : undefined
+  const api = rolePool ? buildApp({ ...options, pool: rolePool }) : app
+  try {
+    assert.equal((await api.inject('/ready')).statusCode, 200)
+    const base = '/v1/contributions'
+    const key = randomUUID()
+    const sample = {
+      consentVersion: '1', captureFormat: 'mediapipe_hands_v1',
+      frames: Array.from({ length: 15 }, () => ({
+        left: Array.from({ length: 21 }, () => [0.1, 0.2, 0]), right: null,
+      })),
+    }
+    const payload = { sector: 'public_service', phraseId: 'ps_passport_ready', consentAccepted: true, sample }
+    const headers = { ...bearer(operatorToken), 'idempotency-key': key }
+    const submit = (body: object) => api.inject({ method: 'POST', url: base, headers, payload: body })
+    assertError(await submit({ ...payload, consentAccepted: false }), 400, 'INVALID_REQUEST')
+    const created = await submit(payload)
+    assert.equal(created.statusCode, 201, created.body)
+    assert.equal((await submit(payload)).body, created.body)
+    assertError(await submit({ ...payload, phraseId: 'ps_need_certificate' }), 409, 'CONFLICT')
+    const { contribution: { id }, withdrawalToken } = created.json<{ contribution: { id: string }; withdrawalToken: string }>()
+    const url = base + '/' + id
+    const get = (path: string, token: string) => api.inject({ url: path, headers: bearer(token) })
+    assert.equal((await get(url, operatorToken)).statusCode, 200)
+    for (const token of [teammateToken, externalToken]) assertError(await get(url, token), 404, 'NOT_FOUND')
+    assertError(await get(url + '/sample', operatorToken), 403, 'FORBIDDEN')
+    const isolated = await get(url + '/sample', reviewerToken)
+    assert.equal(isolated.statusCode, 200, isolated.body)
+    assert.deepEqual(isolated.json(), sample)
+    const audit = await pool.query('SELECT reviewer_id FROM echosign.contribution_sample_audit WHERE contribution_id = $1', [id])
+    assert.deepEqual(audit.rows, [{ reviewer_id: reviewer.id }])
+    const review = () => api.inject({
+      method: 'PATCH', url: url + '/review', headers: bearer(reviewerToken),
+      payload: { version: 1, decision: 'approved', reason: 'valid_sample' },
+    })
+    const decisions = await Promise.all([review(), review()])
+    assert.deepEqual(decisions.map(item => item.statusCode).sort(), [200, 409])
+    const withdraw = (token: string) => api.inject({ method: 'DELETE', url, headers: bearer(token) })
+    assertError(await withdraw(reviewerToken), 404, 'NOT_FOUND')
+    assertError(await get(url, withdrawalToken), 401, 'UNAUTHENTICATED')
+    assert.equal((await withdraw(withdrawalToken)).statusCode, 204)
+    assert.equal((await withdraw(withdrawalToken)).statusCode, 204)
+    assertError(await get(url + '/sample', reviewerToken), 404, 'NOT_FOUND')
+    const removed = await pool.query('SELECT sample FROM echosign.contribution WHERE id = $1', [id])
+    assert.deepEqual(removed.rows, [{ sample: null }])
+  } finally {
+    if (rolePool) {
+      await api.close()
+      await rolePool.end()
+    }
+  }
+})
+
+test('analytics limits tenant scope and resolves uncertainty at one version', async () => {
+  const analytics = new Analytics(pool, () => now, replayKey)
+  const operatorToken = (await signIn()).accessToken
+  const reviewerToken = (await signIn(reviewer.email)).accessToken
+  const externalToken = (await signIn(external.email)).accessToken
+  const result = {
+    status: 'uncertain', text: null, translations: null, glosses: [], confidence: 0.21,
+    reason: 'low_confidence', modelVersion: 'test-1',
+  } as const
+  const inferenceResult = { ...result, glosses: [] as [] }
+  await analytics.record(tenant, 'banking', 'ru', inferenceResult, 123)
+  await analytics.record(tenant, 'banking', 'ky', inferenceResult, 123)
+  await analytics.record(external.tenant, 'banking', 'ky', inferenceResult, 456)
+  const url = '/v1/analytics/uncertain-gestures'
+  const first = await app.inject({ url: url + '?limit=1', headers: bearer(operatorToken) })
+  assert.equal(first.statusCode, 200, first.body)
+  const { items, nextCursor } = first.json<{ items: { id: string; version: number }[]; nextCursor: string }>()
+  const item = items[0]!
+  assert.ok(nextCursor)
+  assert.equal(item.version, 1)
+  const next = url + '?limit=1&cursor=' + nextCursor
+  assertError(await app.inject({ url: next, headers: bearer(reviewerToken) }), 400, 'INVALID_REQUEST')
+  const second = await app.inject({ url: next, headers: bearer(operatorToken) })
+  assert.equal(second.statusCode, 200, second.body)
+  assert.equal(second.json().nextCursor, null)
+  const resolve = (token: string) => app.inject({
+    method: 'PATCH', url: url + '/' + item.id, headers: bearer(token),
+    payload: { version: 1, resolution: 'capture_example' },
+  })
+  assertError(await resolve(operatorToken), 403, 'FORBIDDEN')
+  const resolved = await resolve(reviewerToken)
+  assert.equal(resolved.statusCode, 200, resolved.body)
+  assert.equal(resolved.json().version, 2)
+  assertError(await resolve(reviewerToken), 409, 'CONFLICT')
+  const range = '/v1/analytics/overview?from=' + new Date(now - 1).toISOString() +
+    '&to=' + new Date(now + 1).toISOString() + '&sector=banking'
+  const own = await app.inject({ url: range, headers: bearer(operatorToken) })
+  assert.equal(own.statusCode, 200, own.body)
+  assert.equal(own.json().inferenceWindows, 2)
+  assert.equal(own.json().p95InferenceMs, 123)
+  const externalOverview = await app.inject({ url: range, headers: bearer(externalToken) })
+  assert.equal(externalOverview.json().inferenceWindows, 1)
+  assert.equal(externalOverview.json().p95InferenceMs, 456)
 })
 
 test('staff login, refresh rotation, replay revocation, and logout', async () => {

@@ -148,6 +148,97 @@ async function signIn() {
 }
 
 describe("Operator console", () => {
+  it("requires a new history choice for each visitor", async () => {
+    render(<App />);
+    const user = await signIn();
+    const choice = () => screen.getByRole("checkbox", { name: /Сохранить текст/ });
+    expect(choice()).not.toBeChecked();
+    await user.click(choice());
+    await user.click(screen.getByRole("button", { name: "Создать QR-сессию" }));
+    await screen.findByRole("img", { name: /QR-код/ });
+    const request = fetchMock.mock.calls.find(([url]) => url === "/v1/sessions");
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ historyRequested: true });
+    await user.click(screen.getByRole("button", { name: /Завершить сессию|Закрыть сессию/ }));
+    await waitFor(() => expect(choice()).not.toBeChecked());
+  });
+
+  it("keeps a fresh QR visible when the kiosk clock is ahead", async () => {
+    render(<App />);
+    const user = await signIn();
+    const time = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(time + 3600000);
+    try {
+      // The login token also appears stale on the kiosk, so restore it first.
+      fetchMock.mockResolvedValueOnce(Response.json({
+        ...access("b"), expiresAt: new Date(time + 300000).toISOString(),
+      }, { headers: { Date: new Date(time).toUTCString() } }));
+      fetchMock.mockResolvedValueOnce(Response.json({
+        session,
+        qr: { expiresAt: new Date(time + 60000).toISOString(), payload: { v: 1, joinCode: "q".repeat(22) } },
+      }, { status: 201, headers: { Date: new Date(time).toUTCString() } }));
+      await user.click(screen.getByRole("button", { name: "Создать QR-сессию" }));
+      expect(await screen.findByRole("img", { name: /QR-код/ })).toBeVisible();
+      expect(screen.getByRole("timer")).toHaveTextContent(/действует еще/);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("lets a reviewer inspect a sample before submitting a versioned decision", async () => {
+    const user = userEvent.setup({ delay: null });
+    const item = {
+      id: sessionId, sector: "public_service", phraseId: "ps_passport_ready",
+      status: "pending", version: 1, reviewReason: null, createdAt: stamp(0), expiresAt: stamp(60000),
+    };
+    const fallback = fetchMock.getMockImplementation()!;
+    let submitted = false;
+    fetchMock.mockImplementation(async (resource, init) => {
+      const url = String(resource);
+      if (url.startsWith("/v1/contributions?status=pending&")) {
+        return Response.json({ items: submitted ? [] : [item], nextCursor: null });
+      }
+      switch (url) {
+        case "/v1/auth/refresh":
+          return Response.json({ ...access("r"), user: { ...operator, role: "reviewer" } });
+        case "/v1/contributions/" + sessionId + "/sample":
+          return Response.json({ consentVersion: "1", captureFormat: "mediapipe_hands_v1",
+            frames: Array(15).fill({ left: Array(21).fill([0.1, 0.2, 0]), right: null }) });
+        case "/v1/phrase-cards?locale=ru&sector=public_service":
+          return Response.json({ version: 1, locale: "ru", cards: [
+            { id: item.phraseId, sector: item.sector, text: "Хочу проверить готовность паспорта." },
+          ] });
+        case "/v1/contributions/" + sessionId + "/review":
+          submitted = true;
+          return Response.json({ ...item, status: "approved", version: 2, reviewReason: "valid_sample" });
+        default:
+          return fallback(resource, init);
+      }
+    });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Посмотреть пример" }));
+    expect(await screen.findByText("Хочу проверить готовность паспорта.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Создать QR-сессию" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Одобрить" }));
+    expect(await screen.findByText("Нет записей для проверки.")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith("/v1/contributions/" + sessionId + "/review",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ version: 1, decision: "approved", reason: "valid_sample" }) }));
+  });
+
+  it("shows empty analytics without losing the operator's station selection", async () => {
+    render(<App />);
+    const user = await signIn();
+    await user.selectOptions(screen.getByLabelText("Стойка"), "healthcare");
+    const counts = { sessionsCreated: 0, sessionsJoined: 0, inferenceWindows: 0, uncertainWindows: 0 };
+    fetchMock.mockResolvedValueOnce(Response.json({
+      ...counts, from: stamp(-1000), to: stamp(0), p95InferenceMs: null, bySector: [{ ...counts, sector: "healthcare" }],
+    })).mockResolvedValueOnce(Response.json({ items: [], nextCursor: null }));
+    await user.click(screen.getByRole("button", { name: "Аналитика" }));
+    expect(await screen.findByText("Нет данных")).toBeVisible();
+    expect(await screen.findByText("Нет записей для проверки.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Сессия" }));
+    expect(screen.getByLabelText("Стойка")).toHaveValue("healthcare");
+  });
+
   it("signs in and revokes access on logout", async () => {
     render(<App />);
     const user = await signIn();
@@ -206,7 +297,7 @@ describe("Operator console", () => {
     await user.click(screen.getByRole("button", { name: "Покажите паспорт." }));
     expect(socket.sent).toContainEqual(expect.objectContaining({
       type: "operator.message",
-      payload: expect.objectContaining({ source: "typed", phase: "final", text: "Покажите паспорт.", locale: "ru", phraseId: null }),
+      payload: expect.objectContaining({ source: "quick_phrase", phase: "final", text: null, locale: "ru", phraseId: "ps_show_passport" }),
     }));
   });
 

@@ -54,7 +54,9 @@
 
 ## Сборка и приемка
 
-В фазе 0 каталог содержит ТЗ. Команды ниже начнут работать после добавления Android-проекта и Gradle Wrapper. Откройте `apps/mobile` в Android Studio, установите SDK из конфигурации проекта и запустите эмулятор. Для подключения используйте выданный Адилетом адрес тестового API.
+Откройте `apps/mobile` в Android Studio. Для сборки установите JDK 17 и Android SDK API 35. Задайте адрес тестового API через `ECHOSIGN_API_BASE_URL` или свойство Gradle `echosignApiBaseUrl`. По умолчанию эмулятор обращается к `http://10.0.2.2:3000/`.
+
+При первой сборке Gradle загружает зафиксированную версию 1 модели Hand Landmarker с Google, сверяет SHA-256 и добавляет модель в APK. При запуске камера использует локальную копию. [Модель Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/index#models)
 
 ```powershell
 Set-Location apps/mobile

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-const locale = z.enum(['ru', 'ky'])
-const sector = z.enum(['public_service', 'healthcare', 'banking'])
+export const locale = z.enum(['ru', 'ky'])
+export const sector = z.enum(['public_service', 'healthcare', 'banking'])
 
 export const uuid = z.guid().transform(value => value.toLowerCase())
 export const emptyBody = z.undefined()

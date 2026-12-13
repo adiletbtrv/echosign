@@ -5,6 +5,8 @@ import { api, ApiError } from "./api";
 import type { Locale, Sector, Session, SessionQr } from "./contracts";
 import { phrases, sectors } from "./phrases";
 import { useSpeech } from "./speech";
+import { Reports } from "./Reports";
+import { serverNow } from "./server-clock";
 import { SessionStream } from "./stream";
 import type { StreamMessage, StreamStatus } from "./stream";
 
@@ -12,7 +14,7 @@ function describeError(error: unknown) {
   if (error instanceof ApiError) {
     if (error.code === "QR_UNAVAILABLE") return "QR-код недоступен. Обновите код или создайте новую сессию.";
     if (error.status === 401) return "Вход не выполнен. Проверьте почту и пароль или войдите снова.";
-    if (error.status === 403) return "Доступ к консоли разрешен только оператору.";
+    if (error.status === 403) return "Для этого действия нужны другие права доступа.";
     if (error.status === 404) return "Сессия недоступна.";
     if (error.status === 409) return "Состояние сессии изменилось.";
     if (error.status === 429) return "Слишком много запросов. Повторите чуть позже.";
@@ -76,7 +78,7 @@ export function App() {
   }
 
   return (
-    <div className="app-shell" data-contrast={contrast ? "high" : "standard"}>
+    <div className={access ? "app-shell" : "app-shell guest"} data-contrast={contrast ? "high" : "standard"}>
       <a className="skip-link" href="#main">Перейти к содержимому</a>
       <header className="topbar">
         <div className="page topbar-inner flex items-center justify-between gap-3">
@@ -86,6 +88,7 @@ export function App() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="button header-button" aria-pressed={contrast} onClick={toggleContrast}>
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg>
               Высокий контраст
             </button>
             {access && <button type="button" className="button header-button" disabled={signingOut} onClick={() => void logout()}>
@@ -95,20 +98,36 @@ export function App() {
         </div>
       </header>
       <main className="page main" id="main" tabIndex={-1}>
-        <h1>Консоль оператора</h1>
-        {error && <p className="notice" role="alert">{error}</p>}
+        {error && access && <p className="notice" role="alert">{error}</p>}
         {loading ? <p role="status">Проверяем вход...</p>
-          : access?.user.role === "operator" ? <Console key={access.user.id} blocked={signingOut} />
-          : access ? <p role="alert">Для работы в консоли войдите с учетной записью оператора.</p>
-          : <Login />}
+          : access ? <Workspace key={access.user.id} reviewer={access.user.role === "reviewer"} blocked={signingOut} />
+          : <Login initialError={error} />}
       </main>
     </div>
   );
 }
 
-function Login() {
+function Workspace({ reviewer, blocked }: { reviewer: boolean; blocked: boolean }) {
+  const [reports, setReports] = useState(false);
+  return (
+    <>
+      <div className="workspace-head">
+        <h1>{reviewer ? "Проверка жестов" : "Консоль оператора"}</h1>
+        <nav aria-label="Разделы">
+          <button aria-pressed={!reports} onClick={() => setReports(false)}>{reviewer ? "Примеры" : "Сессия"}</button>
+          <button aria-pressed={reports} onClick={() => setReports(true)}>Аналитика</button>
+        </nav>
+      </div>
+      {!reviewer && <div hidden={reports}><Console blocked={blocked} visible={!reports} /></div>}
+      {(reports || reviewer) && <Reports key={String(reports)} reviewer={reviewer} samples={!reports} />}
+    </>
+  );
+}
+
+function Login({ initialError }: { initialError: string }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
+  const [shown, setShown] = useState(false);
   const emailField = useRef<HTMLInputElement>(null);
   useEffect(() => { emailField.current?.focus(); }, []);
 
@@ -128,17 +147,31 @@ function Login() {
   }
 
   return (
-    <form className="panel login grid gap-4" onSubmit={(event) => void submit(event)}>
-      <h2>Вход оператора</h2>
+    <div className="entry">
+    <form className="login" onSubmit={(event) => void submit(event)}>
+      <div>
+        <h1>Вход в EchoSign</h1>
+        <p className="muted">Войдите с рабочей учетной записью.</p>
+      </div>
       <label>Рабочая почта
-        <input ref={emailField} name="email" type="email" autoComplete="username" maxLength={254} required />
+        <input ref={emailField} name="email" type="email" placeholder="name@company.kg" autoComplete="username" maxLength={254} required />
       </label>
-      <label>Пароль
-        <input name="password" type="password" autoComplete="current-password" maxLength={128} required />
-      </label>
+      <div className="password">
+        <label htmlFor="password">Пароль</label>
+        <input id="password" name="password" type={shown ? "text" : "password"} placeholder="Введите пароль" autoComplete="current-password" maxLength={128} required />
+        <button type="button" aria-label={shown ? "Скрыть символы" : "Показать символы"} onClick={() => setShown(!shown)}>
+          <svg aria-hidden="true" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>{shown && <path d="m3 3 18 18"/>}
+          </svg>
+        </button>
+      </div>
       {error && <p className="notice" role="alert">{error}</p>}
-      <button className="button primary" disabled={busy}>{busy ? "Входим..." : "Войти"}</button>
+      <button className="button primary" disabled={busy}>{busy ? "Входим..." : "Войти"}
+        <svg aria-hidden="true" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+      </button>
     </form>
+    <div className="illustration"><img src="/conversation.webp" alt="" /></div>
+    </div>
   );
 }
 
@@ -149,11 +182,12 @@ const streamLabels: Record<StreamStatus, string> = {
   stopped: "Канал закрыт",
 };
 
-function Console({ blocked }: { blocked: boolean }) {
+function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [qr, setQr] = useState<SessionQr["qr"] | null>(null);
   const [sector, setSector] = useState<Sector>("public_service");
   const [locale, setLocale] = useState<Locale>("ru");
+  const [historyRequested, setHistoryRequested] = useState(false);
   const [messages, setMessages] = useState<StreamMessage[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("stopped");
   const [streamNotice, setStreamNotice] = useState("");
@@ -164,6 +198,11 @@ function Console({ blocked }: { blocked: boolean }) {
   const operation = useRef(false);
   const writeKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const station = useRef<HTMLHeadingElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    if (visible && log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, visible]);
   useEffect(() => { station.current?.focus(); }, []);
   useEffect(() => () => { stream.current?.stop(); }, []);
 
@@ -190,18 +229,20 @@ function Console({ blocked }: { blocked: boolean }) {
         return;
       }
 
-      const fingerprint = action === "create" ? `create:${sector}:${locale}` : `rotate:${previous?.id}`;
+      const fingerprint = action === "create" ? `create:${sector}:${locale}:${historyRequested}` : `rotate:${previous?.id}`;
       if (writeKey.current?.fingerprint !== fingerprint) {
         writeKey.current = { fingerprint, key: crypto.randomUUID() };
       }
       const { key } = writeKey.current;
       const response = action === "create"
-        ? await api.createSession({ sector, operatorLocale: locale }, key)
+        ? await api.createSession({ sector, operatorLocale: locale, historyRequested }, key)
         : await api.rotateQr(previous!.id, key);
       writeKey.current = null;
 
       if (action === "create") {
+        setHistoryRequested(false);
         stream.current?.stop();
+        follow.current = true;
         setMessages([]);
         setStreamNotice("");
         applySession(response.session);
@@ -260,6 +301,7 @@ function Console({ blocked }: { blocked: boolean }) {
     <div className="console grid gap-5">
       <section className="panel station" aria-labelledby="station-heading">
         <h2 ref={station} tabIndex={-1} id="station-heading">Подключение клиента</h2>
+        {!active && <p className="muted">Выберите стойку и покажите QR-код клиенту для сканирования в EchoSign.</p>}
         <div className="grid gap-3">
           <label>Стойка
             <select value={sector} disabled={active || busy || blocked} onChange={(event) => setSector(event.target.value as Sector)}>
@@ -272,9 +314,14 @@ function Console({ blocked }: { blocked: boolean }) {
               <option value="ky">KY - Кыргызча</option>
             </select>
           </label>
+          {!active && <label className="history-choice">
+            <input type="checkbox" checked={historyRequested} disabled={busy || blocked}
+              onChange={(event) => setHistoryRequested(event.target.checked)} />
+            <span>Сохранить текст на 24 часа с согласия клиента</span>
+          </label>}
         </div>
         {session && (
-          <div className="connection" role="status">
+          <div className="connection" data-status={session.status} role="status">
             <strong>{{
               waiting: "Ожидаем клиента",
               active: "Клиент подключился",
@@ -282,6 +329,8 @@ function Console({ blocked }: { blocked: boolean }) {
               expired: "Время сессии истекло",
             }[session.status]}</strong>
             <span>{streamLabels[streamStatus]}</span>
+            {session.status === "active" && <span>{session.historyEnabled
+              ? "История включена на 24 часа" : "История отключена"}</span>}
           </div>
         )}
         {session?.status === "waiting" && <QrPanel qr={qr} />}
@@ -302,8 +351,12 @@ function Console({ blocked }: { blocked: boolean }) {
         <h2 id="dialogue-heading">Диалог</h2>
         {streamNotice && <p className="notice" role="status">{streamNotice}</p>}
         <div className="transcript">
-          <div role="log" aria-label="Сообщения" tabIndex={messages.length ? 0 : undefined}>
-            {!messages.length && <p className="muted">{active ? "Здесь появятся сообщения сессии." : "Создайте сессию, чтобы начать диалог."}</p>}
+          <div ref={log} role="log" aria-label="Сообщения" tabIndex={messages.length ? 0 : undefined}
+            onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
+            {!messages.length && <div className="empty">
+              <svg aria-hidden="true" width="48" height="48" fill="none" viewBox="0 0 48 48" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 29H6V11a4 4 0 0 1 4-4h19a4 4 0 0 1 4 4v5M14 15h10M14 21h4"/><path d="M20 21h18a4 4 0 0 1 4 4v17l-8-5H20a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4Z"/><path d="M24 29h10"/></svg>
+              <p className="muted">{active ? "Здесь появятся сообщения сессии." : "Создайте сессию, чтобы начать диалог."}</p>
+            </div>}
             {messages.length > 0 && <ol className="grid gap-2">
               {messages.map((message) => (
                 <li key={message.id} className={`message ${message.kind}`}>
@@ -315,14 +368,15 @@ function Console({ blocked }: { blocked: boolean }) {
             </ol>}
           </div>
         </div>
-        <Composer key={session?.id ?? "new"} enabled={canSend} sector={sector} locale={locale} send={send} />
+        <Composer key={session?.id ?? "new"} enabled={canSend && visible} sector={sector} locale={locale} send={send}
+          sendPhrase={(id) => canSend && stream.current?.sendPhrase(id, locale)} />
       </section>
     </div>
   );
 }
 
 function remainingSeconds(expiry: number) {
-  return expiry ? Math.max(0, Math.ceil((expiry - Date.now()) / 1000)) : 0;
+  return expiry ? Math.max(0, Math.ceil((expiry - serverNow()) / 1000)) : 0;
 }
 
 function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
@@ -372,11 +426,12 @@ function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
   );
 }
 
-function Composer({ enabled, locale, sector, send }: {
+function Composer({ enabled, locale, sector, send, sendPhrase }: {
   enabled: boolean;
   locale: Locale;
   sector: Sector;
   send: (text: string, source: "typed" | "stt") => boolean;
+  sendPhrase: (id: string) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [dictation, setDictation] = useState<string | null>(null);
@@ -385,7 +440,7 @@ function Composer({ enabled, locale, sector, send }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || speech.recording) return;
     if (send(draft.trim(), draft === dictation ? "stt" : "typed")) {
       setDraft("");
       setDictation(null);
@@ -396,10 +451,16 @@ function Composer({ enabled, locale, sector, send }: {
     <div className="composer grid gap-4">
       <form className="grid gap-2" onSubmit={submit}>
         <label>Ответ клиенту
-          <textarea rows={3} value={draft} onChange={(event) => setDraft(event.target.value)}
+          <textarea rows={2} placeholder={enabled ? "Введите сообщение" : "Доступно после подключения клиента"} value={draft} onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             readOnly={speech.recording} disabled={!enabled} lang={locale} aria-describedby="answer-help" />
         </label>
-        <p className="muted" id="answer-help">{Array.from(draft.trim()).length} / 1000</p>
+        <p className="muted" id="answer-help">Ctrl + Enter для отправки <span>{Array.from(draft.trim()).length} / 1000</span></p>
         <div className="flex flex-wrap gap-2">
           <button className="button primary" disabled={!canSubmit || speech.recording}>Отправить</button>
           {speech.supported && <button type="button" className="button secondary" aria-pressed={speech.recording}
@@ -410,9 +471,9 @@ function Composer({ enabled, locale, sector, send }: {
       <fieldset className="phrase-list" disabled={!enabled}>
         <legend>Быстрые фразы - {sectors[sector]}</legend>
         <div className="flex flex-wrap gap-2">
-          {phrases[sector][locale].map((phrase) => (
-            <button key={phrase} type="button" className="button secondary" lang={locale} onClick={() => send(phrase, "typed")}>
-              {phrase}
+          {phrases[sector].map((phrase) => (
+            <button key={phrase.id} type="button" className="button secondary" lang={locale} onClick={() => sendPhrase(phrase.id)}>
+              {phrase[locale]}
             </button>
           ))}
         </div>

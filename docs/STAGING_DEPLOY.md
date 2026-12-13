@@ -11,6 +11,7 @@
    psql "service=echosign-staging-admin" -X -v ON_ERROR_STOP=1 `
      -f apps/api/migrations/001_session_core.sql `
      -f apps/api/migrations/002_stream_tickets.sql `
+     -f apps/api/migrations/003_mvp_operations.sql `
      -f apps/api/scripts/setup-staging-role.sql
    ```
 
@@ -20,7 +21,7 @@
 ## 2. API в Railway
 
 1. Привяжите отдельный сервис к согласованной версии исходников. В настройках укажите корень `/apps/api`. Railway использует [Dockerfile](../apps/api/Dockerfile). Установите одну реплику, проверку `/health` и таймаут проверки 30 секунд. Создайте HTTPS-домен сервиса. [Корневой каталог Railway](https://docs.railway.com/deployments/monorepo) · [Проверки Railway](https://docs.railway.com/deployments/healthchecks)
-2. Задайте `HOST=0.0.0.0`, `DATABASE_URL` роли `echosign_api`, `QR_REPLAY_KEY` и точный HTTPS origin консоли в `AUTH_ALLOWED_ORIGINS`. Используйте SSL с проверкой сертификата через `DATABASE_SSL_REJECT_UNAUTHORIZED=true` и при необходимости `DATABASE_SSL_CA`. При настройке TLS через эти переменные уберите параметры `ssl*` из строки подключения. Сохраните `QR_REPLAY_KEY` между перезапусками.
+2. Задайте `HOST=0.0.0.0`, `DATABASE_URL` роли `echosign_api`, `QR_REPLAY_KEY` и точный HTTPS origin консоли в `AUTH_ALLOWED_ORIGINS`. Загрузите CA Supabase из настроек базы и передайте его в `DATABASE_SSL_CA` как PEM. Оставьте `DATABASE_SSL_REJECT_UNAUTHORIZED=true`. Уберите параметры `ssl*` из URL, чтобы драйвер использовал проверку TLS из настроек API. Сохраните `QR_REPLAY_KEY` между перезапусками. [SSL для PostgreSQL в Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement)
 3. Для разных сайтов Web и API задайте `AUTH_CROSS_SITE_REFRESH_COOKIE=true`. Настройки доверия прокси меняйте после подтверждения, что доверенный прокси устанавливает входной `X-Forwarded-For` и приложение недоступно в обход него. `TRUST_PROXY` действует на REST. Лимит WSS учитывает IP непосредственного соединения, поэтому клиенты за одним прокси могут делить лимит.
 4. Исключите строку запроса WebSocket из журналов. API принимает `PORT` от Railway. Маршрутизируйте оба WebSocket-клиента на одну реплику, чтобы восстановление использовало тот же буфер.
 
@@ -31,7 +32,7 @@
 
 ## 4. Проверка перед передачей Атаю
 
-1. Откройте Web по HTTPS. Проверьте, что API отвечает `200` на `/health`. До появления ML `/ready` может отвечать `503`. Пройдите вход и создание сессии, чтобы отдельно подтвердить доступ API к базе.
+1. Откройте Web по HTTPS. Проверьте, что API отвечает `200` на `/health`. До загрузки проверенной модели `/ready` может отвечать `503`. Укажите внутренние адреса `INFERENCE_URL` и `INFERENCE_READY_URL`. После применения миграции 003 повторите выдачу прав через `apps/api/scripts/setup-staging-role.sql` до переключения API. Пройдите вход и создание сессии, чтобы отдельно подтвердить доступ API к базе.
 2. Перезагрузите консоль и подтвердите восстановление входа в браузере QA. При блокировке cross-site cookie проверьте настройки браузера и используйте согласованные поддомены одного сайта.
 3. Создайте QR, погасите его клиентом и проверьте двустороннее соединение WSS через тестовый диалог. Повторное погашение QR должно дать `410 QR_UNAVAILABLE`. Проверьте завершение сессии. Шаги и ожидаемые результаты описаны в [гайде QA](QA_GUIDE.md).
 4. Запишите проверенный URL и версию сборки в ES-02 и передайте ссылку Атаю. Храните учетные данные отдельно от карточки.

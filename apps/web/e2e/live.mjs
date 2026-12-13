@@ -24,7 +24,7 @@ function post(path, { data, token } = {}) {
 
 function streamUrl(path, ticket) {
   const url = new URL(`${path}/stream`, apiOrigin);
-  url.protocol = "ws:";
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("ticket", ticket);
   return url;
 }
@@ -146,6 +146,9 @@ test("live operator login, QR pairing, dialogue, reconnect and close", { timeout
   assert.ok(firstCookie !== await refreshCookie(), "Reload must rotate the browser's refresh cookie.");
   await create.waitFor();
 
+  const history = page.getByRole("checkbox", { name: /Сохранить текст/ });
+  assert.equal(await history.isChecked(), false);
+  await history.check();
   const [created] = await Promise.all([waitForPost("/v1/sessions"), create.click()]);
   assert.equal(created.status(), 201);
   const { session, qr } = await created.json();
@@ -166,7 +169,7 @@ test("live operator login, QR pairing, dialogue, reconnect and close", { timeout
     return image && image.getAttribute("src") !== previous;
   }, before);
 
-  const join = (joinCode) => post("/v1/sessions/join", { data: { joinCode, locale: "ky" } });
+  const join = (joinCode) => post("/v1/sessions/join", { data: { joinCode, locale: "ky", historyConsent: true } });
   const unavailable = async (code) => {
     const response = await join(code);
     assert.equal(response.status, 410);
@@ -215,6 +218,25 @@ test("live operator login, QR pairing, dialogue, reconnect and close", { timeout
   await say(second);
   const reconnected = await mobileStream(t, path, session.id, accessToken, clientFirst.id);
   assert.equal((await reconnected.events.next("operator.message")).payload.text, second);
+
+  await page.getByRole("button", { name: "Покажите паспорт.", exact: true }).click();
+  const reply = await reconnected.events.next("operator.message");
+  assert.equal(reply.payload.source, "quick_phrase");
+  assert.equal(reply.payload.locale, "ky");
+  assert.equal(reply.payload.text, "Паспортуңузду көрсөтүңүз.");
+  const saved = await fetch(new URL(path + "/messages", apiOrigin), {
+    headers: { Authorization: "Bearer " + accessToken }, redirect: "error",
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.headers.get("cache-control"), "no-store");
+  const { items } = await saved.json();
+  assert.deepEqual(items.map((item) => item.text), [first, second, reply.payload.text]);
+  await page.getByRole("log").getByText("Покажите паспорт.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Аналитика" }).click();
+  await page.getByRole("table").waitFor();
+  await page.getByText("Нет записей для проверки.").waitFor();
+  await page.getByRole("button", { name: "Сессия", exact: true }).click();
+  await page.getByRole("log").getByText(second, { exact: true }).waitFor();
 
   const [closed] = await Promise.all([
     waitForPost(`${path}/close`), page.getByRole("button", { name: "Закрыть сессию" }).click(),

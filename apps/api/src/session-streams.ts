@@ -1,16 +1,28 @@
 import { randomUUID } from 'node:crypto'
 import type WebSocket from 'ws'
-import { ApiError, type Clock } from './contract.ts'
+import { ApiError, type Clock, type Locale, type Sector } from './contract.ts'
+import type { Inference, InferenceResult } from './inference.ts'
+import type { RecordDelivery } from './history.ts'
+import { findPhraseCard, findReply } from './phrase-cards.ts'
 import type { SessionView } from './sessions.ts'
 import type { StreamGrant, StreamTickets } from './stream-tickets.ts'
 import { parseStreamMessage, streamMessageDigest, type ClientStreamMessage } from './stream-messages.ts'
 import { STREAM_HEARTBEAT_INTERVAL_MS, STREAM_MAX_MESSAGE_BYTES } from './stream-transport.ts'
 
+const maxActiveInference = 16
 const roles = ['operator', 'mobile'] as const
 type Role = typeof roles[number]
 type ServerEnvelope = { v: 1; type: string; id: string; sessionId: string; payload: object }
 type ReplayEntry = { event: ServerEnvelope; time: number }
 type Peer = { socket: WebSocket; grant: StreamGrant; resumed: boolean; invalid: number; pending: number; expiry?: NodeJS.Timeout }
+type InferenceJob = {
+  peer: Peer
+  incoming: Extract<ClientStreamMessage, { type: 'landmarks.window' }>
+  locales: Record<Role, Locale>
+}
+type RecordInference = (
+  tenantId: string, sector: Sector, locale: Locale, result: InferenceResult, elapsedMs: number,
+) => Promise<void>
 
 type Ledger = {
   seen: Map<string, string>
@@ -28,6 +40,8 @@ type Room = {
   ledgers: Record<Role, Ledger>
   tail: Promise<void>
   polling: boolean
+  inferenceAbort?: AbortController
+  waitingInference?: InferenceJob
 }
 
 const errors = {
@@ -92,10 +106,20 @@ export class SessionStreams {
   private readonly timer: NodeJS.Timeout
   private readonly tickets: StreamTickets
   private readonly clock: Clock
+  private readonly inference?: Inference
+  private readonly recordInference?: RecordInference
+  private readonly recordDelivery?: RecordDelivery
+  private activeInference = 0
 
-  constructor(tickets: StreamTickets, clock: Clock) {
+  constructor(
+    tickets: StreamTickets, clock: Clock,
+    inference?: Inference, recordInference?: RecordInference, recordDelivery?: RecordDelivery,
+  ) {
     this.tickets = tickets
     this.clock = clock
+    this.inference = inference
+    this.recordInference = recordInference
+    this.recordDelivery = recordDelivery
     this.timer = setInterval(() => this.poll(), 2_000).unref()
   }
 
@@ -166,6 +190,7 @@ export class SessionStreams {
 
   stop() {
     clearInterval(this.timer)
+    for (const room of this.rooms.values()) room.inferenceAbort?.abort()
     this.rooms.clear()
   }
 
@@ -175,6 +200,7 @@ export class SessionStreams {
     }).catch(() => {
       if (peer) fail(peer, 'TEMPORARY_UNAVAILABLE')
     })
+    return room.tail
   }
 
   private async inspect(peer: Peer) {
@@ -230,6 +256,8 @@ export class SessionStreams {
       }
     }
     if (!session.endedAt) return
+    room.waitingInference = undefined
+    room.inferenceAbort?.abort()
     for (const peer of Object.values(room.peers)) {
       fail(peer, 'SESSION_ENDED')
       peer.socket.close(4001)
@@ -292,7 +320,7 @@ export class SessionStreams {
       ack(peer, incoming.id)
       this.apply(room, updated)
     } else if (incoming.type === 'operator.message') {
-      if (this.operatorMessage(room, peer, received, incoming, fingerprint)) {
+      if (await this.operatorMessage(room, peer, received, incoming, fingerprint)) {
         received.seen.set(incoming.id, fingerprint)
       }
     } else if (incoming.type === 'landmarks.window') {
@@ -324,7 +352,7 @@ export class SessionStreams {
     if (target?.resumed) write(target, message)
   }
 
-  private operatorMessage(
+  private async operatorMessage(
     room: Room, peer: Peer, received: Ledger,
     incoming: Extract<ClientStreamMessage, { type: 'operator.message' }>, fingerprint: string,
   ) {
@@ -340,12 +368,21 @@ export class SessionStreams {
       fail(peer, 'INVALID_MESSAGE', incoming.id)
       return false
     }
-    if (source === 'quick_phrase' || text === null) {
-      fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)
+    const phrase = phraseId ? findReply(phraseId, room.session.sector) ?? findPhraseCard(phraseId, room.session.sector) : undefined
+    const sourceText = phrase ? phrase[locale] : text
+    if (sourceText === null) {
+      fail(peer, 'INVALID_MESSAGE', incoming.id)
       return false
     }
 
     if (phase === 'final') {
+      if (room.session.historyEnabled) {
+        const mobileLocale = phrase ? room.session.mobileLocale ?? locale : locale
+        await this.recordDelivery?.(room.session.id, {
+          source, operatorLocale: locale, mobileLocale,
+          operatorText: sourceText, mobileText: phrase ? phrase[mobileLocale] : sourceText,
+        })
+      }
       received.finals.set(messageId, fingerprint)
       ack(peer, incoming.id)
     } else {
@@ -355,11 +392,12 @@ export class SessionStreams {
     }
 
     for (const role of roles) {
-      const targetLocale = role === 'operator' ? room.session.operatorLocale : room.session.mobileLocale
+      const targetLocale = (role === 'operator' ? room.session.operatorLocale : room.session.mobileLocale) ?? locale
       if (phase === 'interim' && targetLocale !== locale) continue
       this.publish(room, role, 'operator.message', {
-        messageId, phase, source, phraseId, locale, text, sourceLocale: locale, sourceText: text,
-        languageFallback: targetLocale !== locale,
+        messageId, phase, source, phraseId, locale: phrase ? targetLocale : locale,
+        text: phrase ? phrase[targetLocale] : sourceText, sourceLocale: locale, sourceText,
+        languageFallback: !phrase && targetLocale !== locale,
       }, phase === 'final')
     }
     return true
@@ -377,7 +415,10 @@ export class SessionStreams {
     const now = this.clock()
     received.windowTokens = Math.min(4, received.windowTokens + (now - received.windowRefillAt) / 500)
     received.windowRefillAt = now
-    if (received.windowTokens < 1) {
+    const hasHands = frames.some(frame => frame.left !== null || frame.right !== null)
+    if (received.windowTokens < 1 || (hasHands && this.inference && (
+      room.waitingInference || (!room.inferenceAbort && this.activeInference >= maxActiveInference)
+    ))) {
       fail(peer, 'BACKPRESSURE', incoming.id)
       return false
     }
@@ -385,17 +426,83 @@ export class SessionStreams {
     received.lastWindow = { seq, start: captureStartMs }
     ack(peer, incoming.id)
 
-    if (frames.some(frame => frame.left !== null || frame.right !== null)) {
+    const operator = room.session.operatorLocale
+    const job = { peer, incoming, locales: { operator, mobile: room.session.mobileLocale ?? operator } }
+    if (!hasHands) {
+      this.translation(room, job, {
+        status: 'no_hands', text: null, translations: null, glosses: [], confidence: null, reason: null, modelVersion: null,
+      })
+    } else if (!this.inference) {
       fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)
+    } else if (room.inferenceAbort) {
+      room.waitingInference = job
     } else {
-      for (const role of roles) {
-        this.publish(room, role, 'translation.result', {
-          windowId: incoming.id, seq, status: 'no_hands',
-          locale: role === 'operator' ? room.session.operatorLocale : room.session.mobileLocale,
-          text: null, glosses: [], confidence: null, reason: null, modelVersion: null,
-        })
-      }
+      this.runInference(room, job, this.inference)
     }
     return true
+  }
+
+  private translation(room: Room, job: InferenceJob, result: InferenceResult) {
+    for (const role of roles) {
+      const locale = job.locales[role]
+      this.publish(room, role, 'translation.result', {
+        windowId: job.incoming.id, seq: job.incoming.payload.seq, status: result.status, locale,
+        text: result.translations?.[locale] ?? null, glosses: result.glosses,
+        confidence: result.confidence, reason: result.reason, modelVersion: result.modelVersion,
+      })
+    }
+  }
+
+  private runInference(room: Room, job: InferenceJob, inference: Inference) {
+    const abort = new AbortController()
+    room.inferenceAbort = abort
+    this.activeInference++
+    const { sector } = room.session
+    const { incoming, locales, peer } = job
+    const started = performance.now()
+    const process = async () => {
+      let result: InferenceResult | undefined
+      try {
+        result = await inference({ sector, locale: locales.operator, frames: incoming.payload.frames }, abort.signal)
+        if (abort.signal.aborted) return
+        const latency = Math.round(performance.now() - started)
+        await this.recordInference?.(peer.grant.principal.tenantId, sector, locales.operator, result, latency)
+      } catch {
+        // The stream can still deliver a validated result when metrics storage is unavailable.
+      } finally {
+        try {
+          if (!abort.signal.aborted) await this.queue(room, async () => {
+            try {
+              for (const candidate of Object.values(room.peers)) {
+                if (!candidate.resumed || candidate.socket.readyState !== candidate.socket.OPEN) continue
+                const session = await this.inspect(candidate)
+                if (session) this.apply(room, session)
+                if (abort.signal.aborted) return
+              }
+              if (room.session.historyEnabled && result?.status === 'translated') {
+                await this.recordDelivery?.(room.session.id, {
+                  source: 'sign', operatorLocale: locales.operator, mobileLocale: locales.mobile,
+                  operatorText: result.translations[locales.operator], mobileText: result.translations[locales.mobile],
+                })
+                if (abort.signal.aborted) return
+              }
+              if (result) this.translation(room, job, result)
+              else fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)
+            } catch {
+              fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)
+            }
+          }, peer)
+        } finally {
+          this.activeInference--
+          room.inferenceAbort = undefined
+          const waiting = room.waitingInference
+          room.waitingInference = undefined
+          if (waiting && !abort.signal.aborted && waiting.peer.socket.readyState === waiting.peer.socket.OPEN) {
+            this.runInference(room, waiting, inference)
+          }
+        }
+      }
+    }
+    void process()
   }
 }
