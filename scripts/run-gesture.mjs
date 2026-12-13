@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { access } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
@@ -41,26 +42,28 @@ function childExit(child) {
 
 async function waitFor(label, url, job, timeout) {
   const deadline = performance.now() + timeout
+  const probe = new AbortController()
+  const signal = AbortSignal.any([shutdown.signal, probe.signal])
   const ready = async () => {
     while (performance.now() < deadline) {
-      shutdown.signal.throwIfAborted()
+      signal.throwIfAborted()
       try {
         const result = await fetch(url, {
           redirect: 'error',
-          signal: AbortSignal.any([AbortSignal.timeout(1000), shutdown.signal]),
+          signal: AbortSignal.any([AbortSignal.timeout(1000), signal]),
         })
         await result.body?.cancel()
         if (result.ok) return
       } catch {
         // Wait for the local server to bind.
       }
-      await delay(200, undefined, { signal: shutdown.signal })
+      await delay(200, undefined, { signal })
     }
     throw new RunnerError(label + ' did not become ready.')
   }
   await Promise.race([ready(), job.done.then((result) => {
     throw new RunnerError(job.name + (result.launchError ? ' could not start.' : ' exited before ' + label + ' was ready.'))
-  })])
+  })]).finally(() => probe.abort())
 }
 
 function commandEnv() {
@@ -91,15 +94,32 @@ function launchStack(env) {
       if (event === 'stop' && process.connected) process.disconnect()
     })
     process.once('disconnect', stop)
+    process.channel?.unref()
   `
   const child = fork(localScript, [], {
     cwd: repo, env, silent: true, windowsHide: true,
     execArgv: ['--import', 'data:text/javascript,' + encodeURIComponent(preload)],
   })
-  // The launcher displays a temporary login on stdout. Discard its raw output.
+  // The launcher displays a temporary login. Report only fixed labels from stderr.
   child.stdout.resume()
-  child.stderr.resume()
-  return { name: 'EchoSign API, Web and PostgreSQL', child, done: childExit(child) }
+  const diagnostics = new Set()
+  const labels = [
+    [/\binitdb(?:\.exe)?:/i, 'PostgreSQL initialization'],
+    [/\bpsql(?:\.exe)?:/i, 'PostgreSQL migration or connection'],
+    [/\b(?:FATAL|PANIC):/, 'PostgreSQL server error'],
+    [/\bEADDRINUSE\b|address already in use|port \d+ is already in use/i, 'Port already in use'],
+    [/\bERR_MODULE_NOT_FOUND\b|\bMODULE_NOT_FOUND\b/, 'Node.js module missing'],
+    [/spawn .*\bENOENT\b/, 'Executable missing'],
+    [/src[\\/]provision-staff\.ts/i, 'Test operator setup'],
+    [/src[\\/]server\.ts/i, 'API startup'],
+    [/vite(?:\.js|:error)|error when starting dev server/i, 'Vite startup'],
+  ]
+  createInterface({ input: child.stderr }).on('line', (line) => {
+    for (const [pattern, label] of labels) {
+      if (pattern.test(line)) diagnostics.add(label)
+    }
+  })
+  return { name: 'EchoSign API, Web and PostgreSQL', child, done: childExit(child), diagnostics }
 }
 
 async function stopChild(job) {
@@ -184,7 +204,10 @@ async function run() {
       await stopChild(ml)
     }
   }
-  if (failure) throw failure
+  if (failure) {
+    if (stack?.diagnostics.size) console.error('Launcher diagnostics - ' + [...stack.diagnostics].join(', '))
+    throw failure
+  }
   console.log(JSON.stringify({ localServicesStopped: true }))
 }
 

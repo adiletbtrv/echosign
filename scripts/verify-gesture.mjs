@@ -11,6 +11,7 @@ const safeCodes = new Set(['TEMPORARY_UNAVAILABLE', 'BACKPRESSURE', 'INVALID_MES
   'INVALID_SEQUENCE', 'SESSION_ENDED', 'RESUME_REQUIRED', 'QR_UNAVAILABLE'])
 
 class CheckFailed extends Error {}
+class AmbiguousResponse extends CheckFailed {}
 
 function check(condition, message) {
   if (!condition) throw new CheckFailed(message)
@@ -51,17 +52,45 @@ function apiOrigin() {
   return url
 }
 
-async function request(origin, path, expectedStatus, { token, data, createKey, get } = {}) {
+async function request(origin, path, expectedStatus, { token, data, idempotencyKey, get } = {}) {
   const headers = {}
   if (token) headers.Authorization = 'Bearer ' + token
   if (data !== undefined) headers['Content-Type'] = 'application/json'
-  if (createKey) headers['Idempotency-Key'] = randomUUID()
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   const response = await fetch(new URL(path, origin), {
     method: get ? 'GET' : 'POST', headers, body: data === undefined ? undefined : JSON.stringify(data),
     redirect: 'error', signal: AbortSignal.timeout(8000),
-  }).catch(() => { throw new CheckFailed(path + ' request failed.') })
-  check(response.status === expectedStatus, path + ' returned HTTP ' + response.status + ', expected ' + expectedStatus + '.')
-  if (expectedStatus !== 204) return response.json().catch(() => { throw new CheckFailed(path + ' did not return JSON.') })
+  }).catch(() => { throw new AmbiguousResponse(path + ' request failed.') })
+  if (response.status !== expectedStatus) {
+    await response.body?.cancel().catch(() => {})
+    throw new CheckFailed(path + ' returned HTTP ' + response.status + ', expected ' + expectedStatus + '.')
+  }
+  if (expectedStatus !== 204) {
+    return response.json().catch(() => { throw new AmbiguousResponse(path + ' did not return JSON.') })
+  }
+}
+
+async function createSession(origin, token) {
+  const options = {
+    token,
+    idempotencyKey: randomUUID(),
+    data: { sector: 'public_service', operatorLocale: 'ru', historyRequested: false },
+  }
+  const create = async () => {
+    const result = await request(origin, '/v1/sessions', 201, options)
+    const id = result?.session?.id
+    if (typeof id !== 'string' || !uuid.test(id)) {
+      throw new AmbiguousResponse('Invalid session ID returned from create.')
+    }
+    return result
+  }
+  try {
+    return await create()
+  } catch (error) {
+    if (!(error instanceof AmbiguousResponse)) throw error
+    // The server may have committed before the response was lost.
+    return await create()
+  }
 }
 
 function openStream(WebSocket, origin, path, ticket, sessionId, role) {
@@ -168,11 +197,8 @@ async function run() {
     const loggedIn = await request(origin, '/v1/auth/login', 200, { data: { email, password } })
     token = loggedIn.accessToken
     check(typeof token === 'string' && token.length > 0, 'Login response omitted an access token.')
-    const created = await request(origin, '/v1/sessions', 201, {
-      token, createKey: true, data: { sector: 'public_service', operatorLocale: 'ru', historyRequested: false },
-    })
-    sessionId = created.session?.id
-    check(typeof sessionId === 'string' && uuid.test(sessionId), 'Invalid session ID returned from create.')
+    const created = await createSession(origin, token)
+    sessionId = created.session.id
     path = '/v1/sessions/' + sessionId
     console.log(JSON.stringify({ sessionId }))
     const joinCode = created.qr?.payload?.joinCode
