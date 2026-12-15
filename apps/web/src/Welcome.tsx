@@ -1,13 +1,12 @@
+import { GestureFilm } from "./GestureFilm";
 import { useState } from "react";
 import { phrases, sectors } from "./phrases";
 import type { Locale, Sector } from "./contracts";
 
 export function Wordmark() {
   return <a className="wordmark" href="#top" aria-label="EchoSign, на главную">
-    <svg viewBox="0 0 52 46" width="47" height="42" aria-hidden="true">
-      <path fill="currentColor" d="M20 1C8 1 1 8 1 18c0 5 2 9 6 12l-2 9 11-5C31 36 39 28 39 18 39 8 31 1 20 1Z"/>
-      <path fill="var(--sun)" stroke="var(--sky)" strokeWidth="3" strokeLinejoin="round" d="M34 13c10 0 17 6 17 15 0 4-2 8-5 11l1 6-9-3c-12 2-21-4-21-14 0-9 7-15 17-15Z"/>
-      <path d="M27 27h14m-14 6h8" fill="none" stroke="#102e2f" strokeWidth="2.7" strokeLinecap="round"/>
+    <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="4.4">
+      <path d="M4 20v5m8-13v19m8-26v30m8-25v19m8-13v5" />
     </svg>
     EchoSign
   </a>;
@@ -60,7 +59,10 @@ function Sample() {
         </div>
         <div className="lines" aria-live="polite" aria-atomic="true">
           <p><span>Посетитель</span>{question}</p>
-          <p><span>Оператор</span><strong lang={language}>{reply[language]}</strong></p>
+          <p data-alternate={reply[language === "ru" ? "ky" : "ru"]}>
+            <span>Оператор</span>
+            <strong lang={language}>{reply[language]}</strong>
+          </p>
         </div>
       </div>
     </div>
@@ -85,11 +87,8 @@ export function Welcome({ contrast, toggle }: { contrast: boolean; toggle: () =>
     <main id="main" tabIndex={-1}>
       <section className="opening" aria-labelledby="headline">
         <div className="folio">
-          <h1 id="headline">Разговор<br/><span>на равных<svg aria-hidden="true" viewBox="0 0 430 30" preserveAspectRatio="none">
-            <path d="M2 23C88 2 245 -1 349 6c39 2 77 9 78 12C287 8 169 11 26 27l13-5-37 4Z" fill="currentColor"/>
-            <path d="M23 29C126 11 274 6 395 16" stroke="currentColor" fill="none" strokeWidth="2"/>
-          </svg></span></h1>
-          <p>Посетитель показывает жест или пишет сообщение. Сотрудник отвечает текстом на русском или кыргызском языке.</p>
+          <h1 id="headline">Разговор<br/><span>на равных</span></h1>
+          <p>EchoSign переводит отдельные жесты в текст. Сотрудник отвечает на русском или кыргызском языке.</p>
           <div className="hero-actions">
             <a className="try-link" href="#demo">
               <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4 3.7c0-1.4 1.5-2.1 2.6-1.4l10 6.3c1.1.7 1.1 2.1 0 2.8l-10 6.3C5.5 18.4 4 17.7 4 16.3Z"/></svg>
@@ -98,10 +97,7 @@ export function Welcome({ contrast, toggle }: { contrast: boolean; toggle: () =>
             <a className="explain-link" href="#how">Как это работает <Arrow /></a>
           </div>
         </div>
-        <picture>
-          <source media="(max-width: 760px)" srcSet="/ala-too-mobile.webp" />
-          <img src="/ala-too.webp" alt="" fetchPriority="high" width="1923" height="818" />
-        </picture>
+        <GestureFilm />
       </section>
       <Sample />
       <section id="how" className="folio editorial" aria-labelledby="how-heading" tabIndex={-1}>
