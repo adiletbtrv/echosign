@@ -3,13 +3,15 @@ import { useState } from "react";
 import { phrases, sectors } from "./phrases";
 import type { Locale, Sector } from "./contracts";
 
-export function Wordmark() {
-  return <a className="wordmark" href="#top" aria-label="EchoSign, на главную">
+export function Wordmark({ linked = true }: { linked?: boolean }) {
+  const name = <>
     <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="4.4">
       <path d="M4 20v5m8-13v19m8-26v30m8-25v19m8-13v5" />
     </svg>
     EchoSign
-  </a>;
+  </>;
+  return linked ? <a className="wordmark" href="#top" aria-label="EchoSign, на главную">{name}</a>
+    : <div className="wordmark">{name}</div>;
 }
 
 export function ContrastButton({ active, toggle }: { active: boolean; toggle: () => void }) {

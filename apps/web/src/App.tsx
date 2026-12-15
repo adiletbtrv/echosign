@@ -95,7 +95,7 @@ export function App() {
       <a className="skip-link" href={access ? "#main" : "#login"}>Перейти к содержимому</a>
       <header className="topbar">
         <div className="page topbar-inner flex items-center justify-between gap-3">
-          {access ? <div className="brand"><img src="/icon.svg" alt="" width="36" height="36" />EchoSign</div> : <Wordmark />}
+          <Wordmark linked={!access} />
           <div className="flex flex-wrap justify-end gap-2">
             <ContrastButton active={contrast} toggle={toggleContrast} />
             {access && <button type="button" className="button header-button" disabled={signingOut} onClick={() => void logout()}>
