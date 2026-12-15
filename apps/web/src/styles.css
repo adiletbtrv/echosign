@@ -197,6 +197,9 @@ tbody tr:last-child > * { border: 0; }
 @media (max-height: 40rem) {
   .login { gap: .875rem; padding-block: .25rem .5rem; }
   .login .muted { margin-bottom: 0; }
+  .login:has([role="alert"]) .muted { display: none; }
+  .login .notice { padding: .6rem .8rem; font-size: .94rem; }
+  .login .notice + .primary { margin-top: 0; }
 }
 @media (max-width: 34rem) {
   .main { padding-top: 1.3rem; }
