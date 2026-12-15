@@ -58,3 +58,7 @@ node --env-file-if-exists=.env scripts/local.mjs --smoke
 ```
 
 Для проверки cross-site cookie задайте `WEB_HOST=localhost` и `AUTH_CROSS_SITE_REFRESH_COOKIE=true`. Smoke использует браузер для входа, QR и диалога, а отдельный WebSocket-клиент имитирует Android. В GitHub Actions проверяются прямое подключение, cross-site cookie и прокси Vite.
+
+## Стенд Vercel
+
+Используйте [инструкцию развертывания](../../docs/STAGING_DEPLOY.md). На Vercel точка входа `api/index.mjs` экспортирует HTTP-сервер после `app.ready()`, включая обработчик WebSocket. Для локального процесса используйте `npm start` после сборки. Для защищенного сервиса укажите `INFERENCE_KEY` и два HTTPS-адреса на своем домене. Ключ нужен для проверки готовности и распознавания.

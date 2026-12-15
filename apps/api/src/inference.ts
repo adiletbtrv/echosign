@@ -26,10 +26,20 @@ export type Inference = (input: {
   sector: Sector; locale: Locale; frames: LandmarkWindow['frames']
 }, signal: AbortSignal) => Promise<InferenceResult>
 
-export function createInference(url: string): Inference {
+export function inferenceHeaders(url: string, key?: string): Record<string, string> {
+  if (!key) return {}
+  const target = new URL(url)
+  if (target.protocol !== 'https:' || target.username || target.password) {
+    throw new Error('Set an HTTPS inference endpoint without embedded credentials.')
+  }
+  return { Authorization: 'Bearer ' + key }
+}
+
+export function createInference(url: string, key?: string): Inference {
+  const headers = inferenceHeaders(url, key)
   return async (input, signal) => {
     const response = await fetch(url, {
-      method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', redirect: 'error', headers: { ...headers, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]), body: JSON.stringify(input),
     })
     if (!response.ok) {

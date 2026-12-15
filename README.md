@@ -4,7 +4,7 @@ EchoSign - помощник для общения посетителя с опе
 
 **[Приемка к 21 декабря](docs/RELEASE_CHECKLIST.md)** · [Консоль стенда](https://echosign-staging.vercel.app) · [Kanban](https://github.com/users/adiletbtrv/projects/5) · [Задачи MVP](https://github.com/adiletbtrv/echosign/milestone/1)
 
-**15 декабря. Сетевые проверки приостановлены.** Срок пробного тарифа Railway истек, оба сервиса остановлены. Консоль открывается, но вход и QR недоступны. Следите за [восстановлением API в #2](https://github.com/adiletbtrv/echosign/issues/2).
+**16 декабря.** [API](https://echosign-api.vercel.app/health) и [распознавание](https://echosign-api.vercel.app/ready) доступны на Vercel. Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне [соберите APK с новым адресом](apps/mobile/README.md). Старые APK с адресом Railway не подходят.
 
 Цель на 21 декабря 2026 года - демонстрация MVP на тестовых данных. [Проверка жестов](https://echosign-gesture-check.vercel.app/) работает отдельно на пяти записях. Для живого перевода нужна [проверка на телефоне](docs/GESTURE_CHECK.md).
 

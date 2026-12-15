@@ -39,8 +39,9 @@ def prepare(source: Path, target: str) -> Path:
         shutil.copyfile(
             SERVICE / "echosign_ml" / filename, root / "echosign_ml" / filename
         )
-    if target == "railway":
+    if target in ("railway", "inference"):
         shutil.copyfile(SERVICE / "echosign_ml/app.py", root / "echosign_ml/app.py")
+    if target == "railway":
         shutil.copyfile(SERVICE / "pyproject.toml", root / "pyproject.toml")
         docker = (SERVICE / "Dockerfile").read_text(encoding="utf-8")
         if docker.count("USER inference") != 1:
@@ -51,11 +52,6 @@ def prepare(source: Path, target: str) -> Path:
         )
         (root / "Dockerfile").write_text(docker, encoding="utf-8")
     else:
-        (root / "public").mkdir()
-        (root / "api").mkdir()
-        shutil.copyfile(source / "replay.json", root / "private/replay.json")
-        shutil.copyfile(HERE / "index.html", root / "public/index.html")
-        shutil.copyfile(HERE / "check.py", root / "api/check.py")
         project = tomllib.loads(
             (SERVICE / "pyproject.toml").read_text(encoding="utf-8")
         )
@@ -66,6 +62,20 @@ def prepare(source: Path, target: str) -> Path:
             encoding="utf-8",
         )
         (root / ".vercelignore").write_text(".env*\n", encoding="utf-8")
+        if target == "inference":
+            shutil.copyfile(HERE / "inference.py", root / "app.py")
+            config = {
+                "framework": "fastapi",
+                "functions": {"app.py": {"includeFiles": "private/**"}},
+            }
+            (root / "vercel.json").write_text(json.dumps(config), encoding="utf-8")
+            return root
+
+        (root / "public").mkdir()
+        (root / "api").mkdir()
+        shutil.copyfile(source / "replay.json", root / "private/replay.json")
+        shutil.copyfile(HERE / "index.html", root / "public/index.html")
+        shutil.copyfile(HERE / "check.py", root / "api/check.py")
         config = {
             "framework": None,
             "outputDirectory": "public",
@@ -92,7 +102,7 @@ def prepare(source: Path, target: str) -> Path:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=["check", "railway"])
+    parser.add_argument("target", choices=["check", "inference", "railway"])
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
     print(prepare(args.source, args.target))

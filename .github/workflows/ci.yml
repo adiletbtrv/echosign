@@ -211,10 +211,18 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Check Android and assemble APK
         env:
-          ECHOSIGN_API_BASE_URL: https://echosign-production.up.railway.app/
+          ECHOSIGN_API_BASE_URL: https://echosign-api.vercel.app/
         run: |
           bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
           cd app/build/outputs/apk/debug
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile("app-debug.apk") as apk:
+              expected = os.environ["ECHOSIGN_API_BASE_URL"].encode()
+              dex = [apk.read(path) for path in apk.namelist() if path.endswith(".dex")]
+              if not any(expected in part for part in dex):
+                  raise SystemExit("Missing staging API address in APK")
+          PY
           sha256sum app-debug.apk > app-debug.apk.sha256
       - if: steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

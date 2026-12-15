@@ -2,21 +2,17 @@
 
 Стенд использует тестовые учетные записи и вымышленные диалоги. Для QA администратор выдает отдельную учетную запись оператора и передает пароль через согласованный закрытый канал. Посетитель подключается по одноразовому QR без учетной записи.
 
-## Стенд на 15 декабря 2026 года
+## Стенд на 16 декабря 2026 года
 
-**15 декабря. Сетевые проверки приостановлены.** Срок пробного тарифа Railway истек, оба сервиса остановлены. Консоль открывается, но вход и QR недоступны. Следите за [восстановлением API в #2](https://github.com/adiletbtrv/echosign/issues/2). На /health, /ready и запросы карточек ru/ky приходит 404 Application not found. После возобновления работы проверьте адреса Web и APK, /health и обе локали карточек (200), затем вход, QR и WSS. Отдельно проверьте /ready и распознавание.
+- [Консоль](https://echosign-staging.vercel.app/) обращается к [API](https://echosign-api.vercel.app/health). База осталась в Supabase, миграция 003. Обновите APK по [инструкции Android](../apps/mobile/README.md).
+- Проверены HTTPS, CORS консоли, подключение по тестовому QR, отказ при повторе, WSS, карточки RU/KY с ETag и закрытие. QR для сетевого прогона подготовлен в тестовой базе. Отдельно проверьте вход оператора и сканирование на телефоне.
+- [Готовность](https://echosign-api.vercel.app/ready) проверяет базу и распознавание. Синтетическое окно из 15 кадров получило ответ `uncertain`. Для живых жестов нужен [прогон с камерой](GESTURE_CHECK.md).
 
-### Последняя успешная проверка связи 14 декабря
+## Распознавание в Vercel
 
-- [Консоль оператора](https://echosign-staging.vercel.app/) и API по адресу `https://echosign-production.up.railway.app/` работали с коммитом `0a0489e`. В Supabase применена миграция 003 и проверены права прикладной роли.
-- [Проверка API](https://echosign-production.up.railway.app/health) возвращала `200`. Внутренний ML-сервис развернут с `fa77da3`. Публичный `/ready` возвращал `503` до загрузки проверенной модели. Вход, обновление токена, QR, WSS, восстановление связи и текстовый диалог прошли проверку на стенде.
-- [APK из CI](https://github.com/adiletbtrv/echosign/actions/runs/49174031391/artifacts/16701577551) использует этот API. Android-клиент проверен на JVM. Прогон на телефоне, контрольная сумма APK для приемки и резервное демо описаны в [плане приемки](RELEASE_CHECKLIST.md).
-
-API был развернут по SHA. Перед обновлением стенда проверьте, что Railway собирает согласованный коммит из `feat/mvp-integration`. Автоматическая привязка API пока указывает на `feat/staging-deploy-config`. Для уже подготовленной базы применяйте только отсутствующие миграции.
-
-## Проверка распознавания
-
-[Контрольный прогон](GESTURE_CHECK.md) работает в отдельном проекте Vercel. Он не меняет адрес Android. Для Railway подготовьте закрытый каталог в режиме `railway` и проверьте проект, окружение и внутренний сервис перед публикацией. Используйте корень подготовленного каталога для Docker-сборки. Убедитесь, что настройка `MODEL_DIR` не перекрывает путь `/app/private`. Сохраните предыдущую версию для отката. Не назначайте этому сервису публичный домен. После сборки проверьте внутреннюю версию, внешний `/ready` и два клиента WebSocket. При ошибке верните предыдущую сборку и сохраните ручной ввод.
+1. В окружении с зависимостями ML укажите `apps/ml-service` в `PYTHONPATH`. Выполните `python scripts/gesture-check/prepare.py inference <каталог-релиза>`. Для выпуска нужны только проверенные `manifest.json` и `model.onnx`. Публикуйте подготовленный временный каталог в отдельном проекте FastAPI.
+2. Задайте одинаковый случайный секрет `INFERENCE_KEY` в защищенных переменных API и распознавания. Не передавайте его веб-клиенту и Android. На API задайте `INFERENCE_URL=https://echosign-inference.vercel.app/v1/inference` и `INFERENCE_READY_URL=https://echosign-inference.vercel.app/ready`. Перед передачей ключа проверьте принадлежность обоих адресов проекту.
+3. Запрос без ключа к сервису распознавания должен вернуть 401. Проверьте готовность через API. Внешняя [демонстрация на записях](https://echosign-gesture-check.vercel.app/) работает отдельно.
 
 ## 1. База данных Supabase
 
@@ -34,17 +30,17 @@ API был развернут по SHA. Перед обновлением сте
 3. В той же базе выполните `\password echosign_api` в интерактивном `psql`. Применяйте миграции только один раз по порядку. Скрипт прав можно повторить отдельно. Храните пароль роли в настройках сервиса API.
 4. Подготовьте тестовую учетную запись через `apps/api/src/provision-staff.ts` с временным административным `DATABASE_URL`. Добавьте в этот URL параметры `sslmode=verify-full` и `sslrootcert` с URL-кодированным путем к файлу CA. Переменные для учетной записи описаны в [инструкции API](../apps/api/README.md). Для отдельного подключения API через Session Pooler используйте имя `echosign_api.<PROJECT_REF>`. [Подключение Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
-## 2. API в Railway
+## 2. API в Vercel
 
-1. Привяжите отдельный сервис к согласованной версии исходников. В настройках укажите корень `/apps/api`. Railway использует [Dockerfile](../apps/api/Dockerfile). Установите одну реплику, проверку `/health` и таймаут проверки 30 секунд. Создайте HTTPS-домен сервиса. [Корневой каталог Railway](https://docs.railway.com/deployments/monorepo) · [Проверки Railway](https://docs.railway.com/deployments/healthchecks)
-2. Задайте `HOST=0.0.0.0`, `DATABASE_URL` роли `echosign_api`, `QR_REPLAY_KEY` и точный HTTPS origin консоли в `AUTH_ALLOWED_ORIGINS`. Загрузите CA Supabase из настроек базы и передайте его в `DATABASE_SSL_CA` как PEM. Оставьте `DATABASE_SSL_REJECT_UNAUTHORIZED=true`. Уберите параметры `ssl*` из URL, чтобы драйвер использовал проверку TLS из настроек API. Сохраните `QR_REPLAY_KEY` между перезапусками. [SSL для PostgreSQL в Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement)
+1. Выберите корень `apps/api`, Node.js 24 и профиль Other. Используйте [vercel.json](../apps/api/vercel.json). В проект загружайте только исходники API, конфигурацию сборки, файлы npm, `api/index.mjs` и каталог `public`. Разверните после настройки переменных.
+2. Задайте `DATABASE_URL` роли `echosign_api`, `QR_REPLAY_KEY` и точный HTTPS origin консоли в `AUTH_ALLOWED_ORIGINS`. Загрузите CA Supabase из настроек базы и передайте его в `DATABASE_SSL_CA` как PEM. Оставьте `DATABASE_SSL_REJECT_UNAUTHORIZED=true`. Уберите параметры `ssl*` из URL, чтобы драйвер использовал проверку TLS из настроек API. Сохраните `QR_REPLAY_KEY` между перезапусками. [SSL для PostgreSQL в Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement)
 3. Для разных сайтов Web и API задайте `AUTH_CROSS_SITE_REFRESH_COOKIE=true`. Настройки доверия прокси меняйте после подтверждения, что доверенный прокси устанавливает входной `X-Forwarded-For` и приложение недоступно в обход него. `TRUST_PROXY` действует на REST. Лимит WSS учитывает IP непосредственного соединения, поэтому клиенты за одним прокси могут делить лимит.
-4. Исключите строку запроса WebSocket из журналов. API принимает `PORT` от Railway. Маршрутизируйте оба WebSocket-клиента на одну реплику, чтобы восстановление использовало тот же буфер.
+4. Исключите строку запроса WSS из журналов. Один сокет привязан к экземпляру функции. Буфер повторной отправки хранится в процессе. Проверьте двусторонний диалог, разрыв и повторное подключение после 300 секунд. При разных экземплярах доставка между клиентами и восстановление требуют отдельной проверки. [WebSocket на Vercel](https://vercel.com/docs/functions/websockets)
 
 ## 3. Консоль в Vercel
 
-1. Привяжите проект Vite к согласованной версии исходников, выберите `/apps/web` как корневой каталог и Node.js 24. Задайте `VITE_API_ORIGIN` равным HTTPS origin Railway перед сборкой.
-2. Откройте URL стенда из браузера с доступом Атая. Добавьте именно этот origin в `AUTH_ALLOWED_ORIGINS` на Railway. При смене URL повторите проверку входа и WSS. [Настройка Vite в Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+1. Привяжите проект Vite к согласованной версии исходников, выберите `/apps/web` как корневой каталог и Node.js 24. Задайте `VITE_API_ORIGIN` равным `https://echosign-api.vercel.app` перед сборкой.
+2. Откройте URL стенда из браузера с доступом Атая. Добавьте именно этот origin в `AUTH_ALLOWED_ORIGINS` проекта API. При смене URL повторите проверку входа и WSS. [Настройка Vite в Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 
 ## 4. Проверка перед передачей в QA
 

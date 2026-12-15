@@ -6,11 +6,17 @@
 
 ## Сборка для стенда
 
-**15 декабря. Сетевые проверки приостановлены.** Срок пробного тарифа Railway истек, оба сервиса остановлены. Консоль открывается, но вход и QR недоступны. Следите за [восстановлением API в #2](https://github.com/adiletbtrv/echosign/issues/2).
+Скачайте артефакт `app-debug.apk` с файлом SHA-256 из [mobile-ci](https://github.com/adiletbtrv/echosign/actions?query=branch%3Afeat%2Fmvp-integration) после переноса API на Vercel. Сборка 55f0a00 указывает на отключенный Railway.
 
-Скачайте `app-debug.apk` и файл контрольной суммы из [артефакта mobile-ci](https://github.com/adiletbtrv/echosign/actions/runs/49174031391/artifacts/16701577551). Сборка `55f0a00` обращается к `https://echosign-production.up.railway.app/`. Подпись и SHA-256 проверены. Kotlin-клиент на JVM прошел проверку QR, WSS и кеширования карточек RU/KY на стенде. Для этой версии нужен прогон на физическом телефоне.
+Для локальной сборки выполните из `apps/mobile` в PowerShell
 
-Для ES-07 и ES-15 установите APK на телефон Искака. После восстановления API создайте QR в [консоли оператора](https://echosign-staging.vercel.app/), проверьте камеру и разрешения, подключение по QR, обмен сообщениями, смену RU/KY, озвучку, режим без сети и восстановление связи. Добавьте в карточки модель устройства, версию Android, версию APK и результаты по [плану приемки](../../docs/RELEASE_CHECKLIST.md).
+```powershell
+.\gradlew.bat "-PechosignApiBaseUrl=https://echosign-api.vercel.app/" "-Pkotlin.incremental=false" :app:compileDebugKotlin --rerun :app:assembleDebug
+```
+
+Проверьте подпись и адрес в APK. При смене адреса пересоберите Kotlin полностью, чтобы старый адрес не остался в клиенте. На JVM 16 декабря проверены QR, повторный запрос, WSS, карточки RU/KY с ETag и закрытие на Vercel.
+
+Для ES-07 и ES-15 установите APK на телефон Искака. Создайте QR в [консоли оператора](https://echosign-staging.vercel.app/), проверьте камеру и разрешения, подключение по QR, обмен сообщениями, смену RU/KY, озвучку, режим без сети и восстановление связи. Добавьте в карточки модель устройства, версию Android, версию APK и результаты по [плану приемки](../../docs/RELEASE_CHECKLIST.md).
 
 ## Четыре экрана
 

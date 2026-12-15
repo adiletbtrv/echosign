@@ -13,6 +13,11 @@ val apiBaseUrl: String = (project.findProperty("echosignApiBaseUrl") as String?)
     ?: System.getenv("ECHOSIGN_API_BASE_URL")
     ?: "http://10.0.2.2:3000/"
 
+require(URI(apiBaseUrl).run {
+    scheme in setOf("http", "https") && host != null && userInfo == null &&
+        query == null && fragment == null && path.endsWith("/")
+}) { "Set an HTTP(S) API base URL ending in /" }
+
 val handLandmarkerUrl =
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 val handLandmarkerSha256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
@@ -48,7 +53,8 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        // Keep the URL out of Kotlin constant inlining when switching between local and staging builds.
+        buildConfigField("String", "API_BASE_URL", "String.valueOf(\"$apiBaseUrl\")")
     }
 
     buildTypes {
