@@ -208,12 +208,24 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            apps/mobile/**/*.gradle.kts
+            apps/mobile/gradle/libs.versions.toml
+            apps/mobile/gradle/wrapper/gradle-wrapper.properties
       - if: steps.scope.outputs.run == 'true'
         name: Check Android and assemble APK
+        shell: bash
         env:
           ECHOSIGN_API_BASE_URL: https://echosign-api.vercel.app/
         run: |
-          bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+          log="$RUNNER_TEMP/android-build.log"
+          if ! bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug 2>&1 | tee "$log"; then
+            grep -Fq "Received status code 429" "$log" || exit 1
+            echo "Dependency repository rate limit reached. Retrying once in 60 seconds."
+            sleep 60
+            bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+          fi
           cd app/build/outputs/apk/debug
           python3 - <<'PY'
           import os, zipfile
