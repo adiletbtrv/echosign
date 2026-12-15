@@ -191,6 +191,7 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
   const [messages, setMessages] = useState<StreamMessage[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("stopped");
   const [streamNotice, setStreamNotice] = useState("");
+  const [recognitionNotice, setRecognitionNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const stream = useRef<SessionStream | null>(null);
@@ -245,6 +246,7 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
         follow.current = true;
         setMessages([]);
         setStreamNotice("");
+        setRecognitionNotice("");
         applySession(response.session);
         setLocale(response.session.operatorLocale);
         setQr(response.session.status === "waiting" ? response.qr : null);
@@ -256,6 +258,7 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
           onStatus: setStreamStatus,
           onMessage: (message) => setMessages((items) => [...items, message]),
           onNotice: setStreamNotice,
+          onRecognitionNotice: setRecognitionNotice,
           onLocaleRejected: setLocale,
           isAuthError: (reason) => reason instanceof ApiError && reason.status === 401,
         });
@@ -350,6 +353,7 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
       <section className="panel dialogue" aria-labelledby="dialogue-heading">
         <h2 id="dialogue-heading">Диалог</h2>
         {streamNotice && <p className="notice" role="status">{streamNotice}</p>}
+        {recognitionNotice && <p className="notice" role="status">{recognitionNotice}</p>}
         <div className="transcript">
           <div ref={log} role="log" aria-label="Сообщения" tabIndex={messages.length ? 0 : undefined}
             onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>

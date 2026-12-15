@@ -114,6 +114,7 @@ interface StreamOptions {
   onStatus: (status: StreamStatus) => void;
   onMessage: (message: StreamMessage) => void;
   onNotice: (notice: string) => void;
+  onRecognitionNotice?: (notice: string) => void;
   onLocaleRejected?: (locale: Locale) => void;
   isAuthError?: (error: unknown) => boolean;
 }
@@ -252,6 +253,11 @@ export class SessionStream {
       } catch (error) {
         if (this.stopped) return;
         const failure = httpFailure.safeParse(error);
+        if (this.options.isAuthError?.(error) || (failure.success && failure.data.status === 401)) {
+          this.options.onNotice("Не удалось восстановить вход. Войдите снова.");
+          this.stop();
+          return;
+        }
         if (failure.success && failure.data.status === 404) {
           this.options.onNotice("Канал недоступен. Закройте сессию и создайте новую.");
           this.stop();
@@ -387,7 +393,7 @@ export class SessionStream {
   private receiveDialogue(event: Extract<ServerEvent, { type: "translation.result" | "operator.message" }>) {
     const { locale, text } = event.payload;
     if (event.type === "translation.result" && event.payload.status === "uncertain") {
-      this.options.onNotice("Жест не распознан. Попросите клиента повторить.");
+      this.options.onRecognitionNotice?.("Жест не распознан. Попросите клиента повторить.");
       return;
     }
     if (event.type === "translation.result" ? event.payload.status !== "translated" : event.payload.phase !== "final") {
@@ -403,6 +409,8 @@ export class SessionStream {
       if (event.type === "operator.message") {
         message.kind = "operator";
         message.languageFallback = event.payload.languageFallback;
+      } else if (this.handshake === "live") {
+        this.options.onRecognitionNotice?.("");
       }
       this.options.onMessage(message);
     }
@@ -443,7 +451,7 @@ export class SessionStream {
       }
       this.finishPending();
     } else if (code === "TEMPORARY_UNAVAILABLE") {
-      this.options.onNotice("Распознавание недоступно. Продолжите общение вручную.");
+      this.options.onRecognitionNotice?.("Распознавание недоступно. Продолжите общение вручную.");
     } else if (this.handshake !== "live") {
       this.options.onNotice("Не удалось восстановить сообщения.");
     }
