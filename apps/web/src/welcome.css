@@ -130,52 +130,56 @@
 .try-link:hover { background: var(--hover); }
 .explain-link, .recordings { gap: .7rem; }
 .explain-link svg { transform: rotate(90deg); }
-.gesture-film {
+.particle-hand {
   position: absolute;
   width: min(53%, 58rem);
   height: 100%;
   right: max(1%, 50% - 49rem);
   top: 0;
-  pointer-events: none;
 }
-.gesture-film :is(video, img) {
+.hand-surface {
   position: absolute;
+  inset: 0 0 11%;
+  width: 100%;
+  touch-action: pan-y pinch-zoom;
+  cursor: grab;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hand-surface:disabled { cursor: default; }
+.hand-surface:active { cursor: grabbing; }
+.hand-surface :is(canvas, img) {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  mask-image: linear-gradient(transparent, black 4%, black 70%, transparent 91%);
   mix-blend-mode: multiply;
+  pointer-events: none;
 }
-.gesture-film figcaption {
+.hand-surface:disabled canvas { opacity: 0; }
+.particle-hand figcaption {
   display: flex;
   align-items: center;
   position: absolute;
-  bottom: 7%;
+  bottom: 5%;
   left: 50%;
   transform: translateX(-50%);
   gap: .85rem;
+  font-size: .95rem;
+  color: var(--muted);
   white-space: nowrap;
-  text-shadow: 0 1px 5px var(--ground);
 }
 .motion-toggle {
-  pointer-events: auto;
   display: grid;
   place-items: center;
   width: 2.875rem;
   height: 2.875rem;
   border: 1px solid var(--field);
   border-radius: 50%;
+  color: var(--ink);
 }
 .motion-toggle:hover { background: var(--paper); border-color: var(--ink); }
-.film-label { color: var(--muted); font-size: .94rem; }
-.film-words {
-  font-size: 1.25rem;
-  font-weight: 550;
-  min-width: 6em;
-  border-left: 1px solid var(--field);
-  padding-left: .85rem;
-}
-.film-words span { color: var(--brand); margin-left: .45rem; }
 .sample-scene {
   background: var(--paper);
   color: var(--ink);
@@ -256,18 +260,13 @@
 .guest .illustration { background: var(--ground); }
 .guest .illustration img { object-fit: contain; mix-blend-mode: multiply; mask-image: linear-gradient(black 70%, transparent); }
 .guest .login .primary { border-radius: 2rem; }
-.welcome[data-contrast="high"] .gesture-film :is(video, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
+.welcome[data-contrast="high"] .hand-surface :is(canvas, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
 .welcome[data-contrast="high"] .sample-scene { border-block: 2px solid; }
 .welcome[data-contrast="high"] .exchange, .welcome[data-contrast="high"] .lines p { border: 1px solid; }
 @media (prefers-reduced-motion: no-preference) {
-  .film-words { animation: arrive .28s cubic-bezier(.22, 1, .36, 1) both; }
   .hero-actions svg { transition: translate .22s ease-out; }
   .try-link:hover svg { translate: .18rem 0; }
   .explain-link:hover svg { translate: 0 .2rem; }
-  @keyframes arrive {
-    from { transform: translateY(.25em); opacity: .8; }
-    to { transform: translateY(0); opacity: 1; }
-  }
 }
 @media (max-width: 64rem) {
   .folio { width: 90%; }
@@ -289,10 +288,8 @@
   .opening p { margin-top: 1.25rem; max-width: 28rem; font-size: 1.05rem; }
   .hero-actions { margin-top: 1.4rem; gap: 1.2rem; flex-wrap: wrap; }
   .try-link { min-height: 3.15rem; padding: .9rem 1.25rem; gap: .45rem; }
-  .gesture-film { position: relative; width: min(100%, 30rem); height: auto; right: auto; margin: 1rem auto 0; aspect-ratio: 1 / 1.08; }
-  .gesture-film :is(video, img) { object-position: top; }
-  .gesture-film figcaption { bottom: 5%; gap: .65rem; }
-  .film-words { padding-left: .65rem; font-size: 1.1rem; }
+  .particle-hand { position: relative; width: min(100%, 30rem); height: auto; right: auto; margin: 1rem auto 0; aspect-ratio: 1 / 1.08; }
+  .particle-hand figcaption { bottom: 3%; gap: .65rem; }
   .scene-grid, .editorial { grid-template-columns: minmax(0, 1fr); gap: 2.2rem; }
   .sample-scene { padding-block: 3.25rem; }
   .editorial li { padding-left: 3.3rem; }

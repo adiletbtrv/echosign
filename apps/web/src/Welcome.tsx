@@ -1,4 +1,4 @@
-import { GestureFilm } from "./GestureFilm";
+import { ParticleHand } from "./ParticleHand";
 import { useState } from "react";
 import { phrases, sectors } from "./phrases";
 import type { Locale, Sector } from "./contracts";
@@ -97,7 +97,7 @@ export function Welcome({ contrast, toggle }: { contrast: boolean; toggle: () =>
             <a className="explain-link" href="#how">Как это работает <Arrow /></a>
           </div>
         </div>
-        <GestureFilm />
+        <ParticleHand />
       </section>
       <Sample />
       <section id="how" className="folio editorial" aria-labelledby="how-heading" tabIndex={-1}>
