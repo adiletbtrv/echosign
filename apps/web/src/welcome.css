@@ -27,26 +27,8 @@
   src: url("/fonts/source-serif-cyrillic-italic.woff2") format("woff2");
 }
 
-.welcome, .guest {
-  font-family: Onest, "Segoe UI", sans-serif;
-  color-scheme: light;
-  --ink: #101932;
-  --muted: #38455f;
-  --paper: #e8eef8;
-  --ground: #fafaf7;
-  --line: #c4cbda;
-  --field: #747e91;
-  --brand: #123cba;
-  --hover: #002784;
-  --on-brand: #ffffff;
-  --soft: #d9e5ff;
-  --error: #7f1827;
-  --warning: #fff1ed;
-  --focus: #00259a;
-  background: var(--ground);
-  color: var(--ink);
-}
-.welcome ::selection, .guest ::selection { color: var(--on-brand); background: var(--brand); }
+.welcome { --paper: #e8eef8; }
+.app-shell ::selection { color: var(--on-brand); background: var(--brand); }
 .folio { width: min(87%, 91rem); margin-inline: auto; }
 .mast, .mast-actions, .wordmark, .welcome footer, .welcome a, .hero-actions, .exchange-top {
   display: flex;
@@ -244,7 +226,6 @@
 .editorial details + details { border-top: 1px solid var(--line); margin-top: 1.2rem; padding-top: 1.2rem; }
 .recordings { width: fit-content; margin-top: .7rem; color: var(--brand); }
 .welcome footer { padding-block: 2.75rem; flex-wrap: wrap; gap: 1rem; }
-.guest[data-contrast="standard"] { --paper: white; }
 .guest .page { width: min(87%, 91rem); }
 .back-home { display: inline-flex; align-items: center; gap: .6rem; margin-bottom: clamp(.25rem, 1.5svh, 1.2rem); color: var(--muted); }
 .back-home::before {
@@ -256,7 +237,6 @@
   transform: rotate(45deg);
   margin-left: .18rem;
 }
-.guest .notice { border: 1px solid currentColor; }
 .entry .particle-hand {
   position: relative;
   inset: auto;

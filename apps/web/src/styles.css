@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: Onest, "Segoe UI", system-ui, sans-serif;
   color-scheme: light;
   font-synthesis: none;
   line-height: 1.5;
 }
 .app-shell {
-  --ink: #102f30;
-  --muted: #415c5d;
+  --ink: #101932;
+  --muted: #38455f;
   --paper: #fff;
-  --ground: #f2f6f5;
-  --line: #d4e1de;
-  --field: #819c98;
-  --brand: #00645c;
-  --hover: #004941;
-  --on-brand: white;
-  --soft: #dcf3ec;
-  --error: #8d2826;
-  --warning: #fff1ec;
-  --focus: #9a4a03;
+  --ground: #fafaf7;
+  --line: #c4cbda;
+  --field: #747e91;
+  --brand: #123cba;
+  --hover: #002784;
+  --on-brand: #ffffff;
+  --soft: #d9e5ff;
+  --error: #7f1827;
+  --warning: #fff1ed;
+  --focus: #00259a;
   background: var(--ground);
   color: var(--ink);
   min-height: 100dvh;
@@ -32,10 +32,10 @@
   --ground: #101010;
   --line: white;
   --field: white;
-  --brand: #7cffe9;
+  --brand: #b8d9ff;
   --hover: #fff;
   --on-brand: black;
-  --soft: #173b35;
+  --soft: #122545;
   --error: #fff;
   --warning: #450000;
   --focus: #ffdf37;
@@ -101,7 +101,7 @@ label.history-choice { display: flex; gap: .75rem; align-items: center; min-heig
 input:not([type="range"]):focus, textarea:focus, select:focus {
   outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand);
 }
-.notice { color: var(--error); background: var(--warning); padding: .9rem 1rem; border-left: .22rem solid; border-radius: .45rem; }
+.notice { color: var(--error); background: var(--warning); padding: .9rem 1rem; border: 1px solid; border-radius: .45rem; }
 .guest .topbar { border: 0; background: transparent; }
 .guest .topbar-inner { min-height: clamp(4.75rem, 11svh, 7rem); }
 .guest .main { padding: 0 0 2rem; }
@@ -122,7 +122,7 @@ input:not([type="range"]):focus, textarea:focus, select:focus {
 .login h1 { font-size: clamp(2rem, 3.65vw, 3rem); font-weight: 560; letter-spacing: -.04em; }
 .login .muted { font-size: 1.045rem; margin-block: .65rem .5rem; text-wrap: pretty; }
 .login input:not([type="range"]), .login .primary { min-height: 3.45rem; }
-.login input:not([type="range"]) { background: var(--paper); caret-color: var(--brand); }
+input, textarea { caret-color: var(--brand); }
 .password { position: relative; }
 .login .password input[type] { padding-right: 3.7rem; }
 .password button { position: absolute; bottom: .28rem; right: .28rem; color: var(--muted); width: 2.9rem; padding: 0; }
