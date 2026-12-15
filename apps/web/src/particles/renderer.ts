@@ -1,8 +1,9 @@
 import vertex from "./palm.vert?raw";
 import fragment from "./palm.frag?raw";
 
-// Each record stores XYZ in 1/256 mm, a normalized signed-byte normal and one pad byte.
-const stride = 10;
+// Open XYZ (1/256 mm) and normal, digit index, curled XYZ and normal,
+// then the midpoint offset (2/3 mm) that bends each particle's trajectory.
+const stride = 22;
 const maxPoints = 36000;
 const budgets = [12000, 22000, maxPoints];
 
@@ -41,6 +42,14 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
     gl.vertexAttribPointer(0, 3, gl.SHORT, false, stride, 0);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 3, gl.BYTE, true, stride, 6);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.UNSIGNED_BYTE, false, stride, 9);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.SHORT, false, stride, 10);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.BYTE, true, stride, 16);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 3, gl.BYTE, false, stride, 19);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(1, 1, 1, 1);
@@ -50,7 +59,8 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
   }
 
   const clock = gl.getUniformLocation(program, "time");
-  const gather = gl.getUniformLocation(program, "gather");
+  const flexion = gl.getUniformLocation(program, "flexion");
+  const logo = gl.getUniformLocation(program, "logo");
   const rotation = gl.getUniformLocation(program, "rotation");
   const scale = gl.getUniformLocation(program, "scale");
   let level = budgets.length - 1;
@@ -76,10 +86,11 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
         resize(width, height);
       }
     },
-    draw(seconds: number, amount: number, yaw: number, pitch: number) {
+    draw(seconds: number, bends: Float32Array, mark: number, yaw: number, pitch: number) {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(clock, seconds);
-      gl.uniform1f(gather, amount);
+      gl.uniform4fv(flexion, bends);
+      gl.uniform1f(logo, mark);
       gl.uniform2f(rotation, yaw, pitch);
       gl.drawArrays(gl.POINTS, 0, budgets[level]);
     },

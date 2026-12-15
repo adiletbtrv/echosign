@@ -2,8 +2,13 @@
 precision highp float;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
+layout(location = 2) in float digit;
+layout(location = 3) in vec3 curled;
+layout(location = 4) in vec3 curledNormal;
+layout(location = 5) in vec3 arc;
 uniform float time;
-uniform float gather;
+uniform vec4 flexion;
+uniform float logo;
 uniform float scale;
 uniform vec2 rotation;
 out vec4 ink;
@@ -16,7 +21,7 @@ mat2 turn(float a) {
 vec3 orient(vec3 p) {
   p.xz = turn(rotation.x) * p.xz;
   p.yz = turn(rotation.y - .12) * p.yz;
-  p.xy = turn(.22) * p.xy;
+  p.xy = turn(.22 * (1. - logo)) * p.xy;
   return p;
 }
 
@@ -38,18 +43,37 @@ void main() {
   path.xy = turn(.38 + .34 * cos(drift)) * path.xy;
   path.xy += vec2(.055 * sin(.74 * time + a), .04 * cos(.6 * time));
 
-  vec3 hand = position * (1. / (256. * 125.));
-  float wrist = 1. - smoothstep(-.85, -.37, hand.y);
+  float bend = flexion[int(digit)];
+  float curve = 4. * bend * (1. - bend);
+  vec3 hand = mix(position, curled, bend) / 256. + arc * (curve / 1.5);
+  hand /= 125.;
+  float wrist = (1. - smoothstep(-.85, -.37, hand.y)) * (1. - logo);
+
+  // The five round strokes of the header mark, in its 40-unit viewBox.
+  // Allocate points by stroke length, including both caps.
+  float distanceAlong = seed.x * 100.;
+  float bar = distanceAlong < 9.4 ? 0. : distanceAlong < 32.8 ? 1. :
+              distanceAlong < 67.2 ? 2. : distanceAlong < 90.6 ? 3. : 4.;
+  const float heights[5] = float[5](5., 19., 30., 19., 5.);
+  const float offsets[5] = float[5](-2.5, -1.5, 0., .5, 1.5);
+  float height = heights[int(bar)];
+  float offset = offsets[int(bar)];
+  float along = strand * (.5 * height + 2.2);
+  float cap = along - clamp(along, -.5 * height, .5 * height);
+  float radius = sqrt(max(0., 4.84 - cap * cap));
+  float angle = fract(seed.x * 51.7 + seed.z * 7.1 + seed.y * seed.w * 13.) * 6.2831853;
+  vec3 radial = vec3(cos(angle) * radius, cap, sin(angle) * radius);
+  vec3 mark = vec3(8. * (bar - 2.) + radial.x, offset + along, radial.z) * .043;
+  float morph = smoothstep(.17 * seed.z, .83 + .17 * seed.z, logo);
+  float trail = 4. * morph * (1. - morph);
   float dust = smoothstep(.83, .97, seed.w);
   float swirl = phase + time * (.84 + seed.z * .61);
-  hand += vec3(cos(swirl), sin(swirl + strand), sin(swirl)) *
-          (.004 + .086 * dust + wrist * wrist * .18);
-  hand = orient(hand);
-  vec3 n = orient(normal);
-  float mixAmount = smoothstep(.22 * seed.z, .78 + .22 * seed.z, gather);
-  if (seed.w > .97) mixAmount = 0.;
-  vec3 p = mix(path, hand, mixAmount);
-  p.xy = turn(.75 * (1. - mixAmount) * mixAmount * strand) * p.xy;
+  vec3 flutter = vec3(cos(swirl), sin(swirl + strand), sin(swirl));
+  vec3 form = mix(hand, mark, morph) + flutter * (.004 + .086 * dust + wrist * wrist * .18);
+  vec3 n = orient(mix(mix(normal, curledNormal, bend), radial / 2.2, morph));
+  float mixAmount = seed.w > .97 ? 0. : 1. - trail * (.55 + .44 * seed.y);
+  vec3 p = mix(path, orient(form), mixAmount);
+  p.xy = turn(.84 * trail * strand) * p.xy;
   p.xy *= 1. + .08 * p.z;
   gl_Position = vec4(p.xy + vec2(.015, -.01), 0., 1.);
 
