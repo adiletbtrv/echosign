@@ -1,10 +1,10 @@
 # EchoSign - проверка жестов с телефона
 
-14 декабря 2026 года · [Запустить 5 примеров](https://echosign-gesture-check.vercel.app/) · [Консоль](https://echosign-staging.vercel.app/) · [Kanban](https://github.com/users/adiletbtrv/projects/5) · [APK и план приемки](RELEASE_CHECKLIST.md)
+Замеры 14 декабря 2026 года · [Запустить 5 примеров](https://echosign-gesture-check.vercel.app/) · [Консоль](https://echosign-staging.vercel.app/) · [Kanban](https://github.com/users/adiletbtrv/projects/5) · [APK и план приемки](RELEASE_CHECKLIST.md)
 
 Нажмите "Проверить распознавание". Сервер заново обрабатывает пять записанных окон. Ожидайте три перевода, один отказ и один ответ без рук. Примеры выбраны после оценки для проверки доставки результата. Проверка не включает камеру, QR и мобильную сеть приложения.
 
-**До приемки используйте текст и карточки.** На основном [API](https://echosign-production.up.railway.app/ready) готовность пока возвращает 503. На отдельном стенде работает только проверка записей. На реальном Android качество пока неизвестно. Задача [#8](https://github.com/adiletbtrv/echosign/issues/8) остается открытой.
+**15 декабря. Сетевые проверки приостановлены.** Срок пробного тарифа Railway истек, оба сервиса остановлены. Консоль открывается, но вход и QR недоступны. Следите за [восстановлением API в #2](https://github.com/adiletbtrv/echosign/issues/2). Отдельная проверка записей доступна. После восстановления API проверьте [готовность](https://echosign-production.up.railway.app/ready) и камеру. До этого [#8](https://github.com/adiletbtrv/echosign/issues/8) остается открытой.
 
 ## Что измерено
 
