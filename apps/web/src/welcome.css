@@ -244,8 +244,18 @@
 .editorial details + details { border-top: 1px solid var(--line); margin-top: 1.2rem; padding-top: 1.2rem; }
 .recordings { width: fit-content; margin-top: .7rem; color: var(--brand); }
 .welcome footer { padding-block: 2.75rem; flex-wrap: wrap; gap: 1rem; }
-.guest .topbar { background: transparent; }
-.back-home { display: inline-flex; align-items: center; text-decoration: underline; margin-bottom: 1.25rem; }
+.guest[data-contrast="standard"] { --paper: white; }
+.guest .page { width: min(87%, 91rem); }
+.back-home { display: inline-flex; align-items: center; gap: .6rem; margin-bottom: clamp(.25rem, 1.5svh, 1.2rem); color: var(--muted); }
+.back-home::before {
+  content: "";
+  width: .58em;
+  height: .58em;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(45deg);
+  margin-left: .18rem;
+}
 .guest .notice { border: 1px solid currentColor; }
 .entry .particle-hand {
   position: relative;
@@ -255,7 +265,8 @@
   justify-self: center;
 }
 @media (max-width: 54rem) {
-  .entry .particle-hand { width: min(100%, 23rem); height: auto; aspect-ratio: 1 / 1.12; }
+  .guest .page { width: 90%; }
+  .entry .particle-hand { width: min(100%, 21rem); height: auto; aspect-ratio: 1 / 1.12; }
 }
 .guest .login .primary { border-radius: 2rem; }
 [data-contrast="high"] .hand-surface :is(canvas, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
