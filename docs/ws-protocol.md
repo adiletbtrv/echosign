@@ -2,7 +2,7 @@
 
 The [REST contract](openapi.yaml) defines authentication and ticket issuance. Transport follows [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html). The application subprotocol is `echosign.v1`.
 
-The initial ES-05 runtime keeps live fan-out, replay and deduplication on one API process. Route both WebSocket participants and reconnects to that process. PostgreSQL enforces one use per ticket across API processes. An empty window returns `no_hands`. The API forwards nonempty windows to the configured private inference endpoint and reports `TEMPORARY_UNAVAILABLE` when the model cannot serve them. Final text can use its source locale with the fallback flag. Durable history is disabled.
+Vercel instances forward live participant events and connection replacements using encrypted PostgreSQL notifications. This requires a session-mode connection. Only active listeners receive notifications. Each participating process keeps a bounded replay buffer and mirrors final message fingerprints. A cold process with no matching cursor reports a gap. Never relay raw landmarks, bearer tokens or tickets. PostgreSQL enforces one use per ticket across API processes. An empty window returns `no_hands`. The API forwards nonempty windows to the configured private inference endpoint and reports `TEMPORARY_UNAVAILABLE` when the model cannot serve them. Final text can use its source locale with the fallback flag. Durable history requires consent from both participants.
 
 ## Connection and session
 
