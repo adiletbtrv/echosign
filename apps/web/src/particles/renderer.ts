@@ -60,6 +60,7 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
 
   const clock = gl.getUniformLocation(program, "time");
   const flexion = gl.getUniformLocation(program, "flexion");
+  const gather = gl.getUniformLocation(program, "gather");
   const logo = gl.getUniformLocation(program, "logo");
   const rotation = gl.getUniformLocation(program, "rotation");
   const scale = gl.getUniformLocation(program, "scale");
@@ -86,11 +87,12 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
         resize(width, height);
       }
     },
-    draw(seconds: number, bends: Float32Array, mark: number, yaw: number, pitch: number) {
+    draw(seconds: number, bends: Float32Array, mark: number, amount: number, yaw: number, pitch: number) {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(clock, seconds);
       gl.uniform4fv(flexion, bends);
       gl.uniform1f(logo, mark);
+      gl.uniform1f(gather, amount);
       gl.uniform2f(rotation, yaw, pitch);
       gl.drawArrays(gl.POINTS, 0, budgets[level]);
     },

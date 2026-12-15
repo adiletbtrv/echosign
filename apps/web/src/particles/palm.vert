@@ -7,6 +7,7 @@ layout(location = 3) in vec3 curled;
 layout(location = 4) in vec3 curledNormal;
 layout(location = 5) in vec3 arc;
 uniform float time;
+uniform float gather;
 uniform vec4 flexion;
 uniform float logo;
 uniform float scale;
@@ -71,9 +72,11 @@ void main() {
   vec3 flutter = vec3(cos(swirl), sin(swirl + strand), sin(swirl));
   vec3 form = mix(hand, mark, morph) + flutter * (.004 + .086 * dust + wrist * wrist * .18);
   vec3 n = orient(mix(mix(normal, curledNormal, bend), radial / 2.2, morph));
-  float mixAmount = seed.w > .97 ? 0. : 1. - trail * (.55 + .44 * seed.y);
+  float pull = smoothstep(.22 * seed.z, .78 + .22 * seed.z, gather);
+  float mixAmount = seed.w > .97 ? 0. : pull * (1. - trail * (.55 + .44 * seed.y));
   vec3 p = mix(path, orient(form), mixAmount);
-  p.xy = turn(.84 * trail * strand) * p.xy;
+  float twist = .84 * trail * pull + .95 * pull * (1. - pull);
+  p.xy = turn(twist * strand) * p.xy;
   p.xy *= 1. + .08 * p.z;
   gl_Position = vec4(p.xy + vec2(.015, -.01), 0., 1.);
 

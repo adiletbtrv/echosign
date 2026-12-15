@@ -20,7 +20,7 @@ export function ParticleHand() {
   const scene = useRef<ReturnType<typeof runParticles> | null>(null);
   const grip = useRef<Grip | null>(null);
   const [ready, setReady] = useState(false);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(-1);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -30,7 +30,13 @@ export function ParticleHand() {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const controller = new AbortController();
 
+    function cancelGrip() {
+      if (!grip.current) return;
+      grip.current = null;
+      scene.current?.release("cancel");
+    }
     function stop() {
+      window.removeEventListener("blur", cancelGrip);
       controller.abort();
       scene.current?.dispose();
       scene.current = null;
@@ -55,6 +61,7 @@ export function ParticleHand() {
           setIndex(step);
           setPaused(frozen);
         });
+        window.addEventListener("blur", cancelGrip);
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
         setPaused(preference.matches);
@@ -74,11 +81,11 @@ export function ParticleHand() {
   function press(event: PointerEvent<HTMLButtonElement>) {
     if (!scene.current || !event.isPrimary || event.button !== 0 || grip.current) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    scene.current.begin();
     grip.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
       moved: false, width: event.currentTarget.clientWidth, ...scene.current.rotation(),
     };
-    scene.current?.hold(true);
   }
 
   function move(event: PointerEvent<HTMLButtonElement>) {
@@ -94,10 +101,8 @@ export function ParticleHand() {
     const start = grip.current;
     if (start?.id !== event.pointerId) return;
     grip.current = null;
-    scene.current?.hold(false);
-    if (event.type !== "pointerup" || start.moved) return;
-    if (event.timeStamp - start.time >= 500) scene.current?.pause(!paused);
-    else scene.current?.next();
+    const tap = !start.moved && event.timeStamp - start.time < 450;
+    scene.current?.release(event.type !== "pointerup" ? "cancel" : tap ? "tap" : "hold");
   }
 
   function key(event: KeyboardEvent<HTMLButtonElement>) {
@@ -108,7 +113,10 @@ export function ParticleHand() {
       case "ArrowRight": rotate(yaw - .22, pitch); break;
       case "ArrowUp": rotate(yaw, pitch + .18); break;
       case "ArrowDown": rotate(yaw, pitch - .18); break;
-      case "Escape": scene.current?.reset(); break;
+      case "Escape":
+        grip.current = null;
+        scene.current.reset();
+        break;
       default:
         if (event.code !== "KeyP" || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
         scene.current?.pause(!paused);
@@ -116,21 +124,20 @@ export function ParticleHand() {
     event.preventDefault();
   }
 
-  return <figure className="particle-hand" aria-label="Счет на пальцах">
+  return <figure className="particle-hand" aria-label="Жесты из частиц">
     <button type="button" className="hand-surface" disabled={!ready}
-      aria-label={ready ? "Следующий жест" : "Ладонь из частиц"} aria-describedby="hand-keys"
-      title={ready ? "Нажмите для смены жеста. Удерживайте для паузы или продолжения." : undefined}
+      aria-label={ready ? "Собрать частицы" : "Поток частиц"} aria-describedby="hand-keys"
       onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release}
       onLostPointerCapture={release} onKeyDown={key}
       onClick={event => {
         // Keyboard and assistive clicks have no preceding pointer release.
-        if (event.detail === 0 && !grip.current) scene.current?.next();
+        if (event.detail === 0 && !grip.current) scene.current?.tap();
       }}>
-      {!ready && <img src="/motion/poster.webp" alt="" width="960" height="960" />}
+      {!ready && <img src="/motion/flight.webp" alt="" width="814" height="846" />}
       <canvas ref={canvas} aria-hidden="true" />
     </button>
     {ready && <figcaption id="hand-keys">
-      <span className="sr-only">{poses[index]}. </span>
+      <span className="sr-only">{poses[index] ?? "Свободный полет"}. Удерживайте для сборки, тяните для поворота. </span>
       Стрелки - поворот. P - {paused ? "продолжить" : "пауза"}. Esc - сброс.
     </figcaption>}
   </figure>;
