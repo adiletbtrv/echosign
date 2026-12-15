@@ -5,6 +5,7 @@ import { api, ApiError } from "./api";
 import type { Locale, Sector, Session, SessionQr } from "./contracts";
 import { phrases, sectors } from "./phrases";
 import { useSpeech } from "./speech";
+import { Welcome, Wordmark, ContrastButton } from "./Welcome";
 import { Reports } from "./Reports";
 import { serverNow } from "./server-clock";
 import { SessionStream } from "./stream";
@@ -34,7 +35,13 @@ function initialContrast() {
   }
 }
 
+function subscribeHash(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
 export function App() {
+  const loginPage = useSyncExternalStore(subscribeHash, () => window.location.hash === "#login");
   const access = useSyncExternalStore(api.subscribe, api.getAccess);
   const [loading, setLoading] = useState(true);
   const [contrast, setContrast] = useState(initialContrast);
@@ -65,6 +72,7 @@ export function App() {
   async function logout() {
     if (signingOutLock.current) return;
     signingOutLock.current = true;
+    window.history.replaceState(null, "", "#login");
     setSigningOut(true);
     setError("");
     try {
@@ -77,27 +85,25 @@ export function App() {
     }
   }
 
+  if (!access && !loginPage) {
+    return <Welcome contrast={contrast} toggle={toggleContrast} />;
+  }
+
   return (
     <div className={access ? "app-shell" : "app-shell guest"} data-contrast={contrast ? "high" : "standard"}>
-      <a className="skip-link" href="#main">Перейти к содержимому</a>
+      <a className="skip-link" href={access ? "#main" : "#login"}>Перейти к содержимому</a>
       <header className="topbar">
         <div className="page topbar-inner flex items-center justify-between gap-3">
-          <div className="brand">
-            <img src="/icon.svg" alt="" width="36" height="36" />
-            EchoSign
-          </div>
+          {access ? <div className="brand"><img src="/icon.svg" alt="" width="36" height="36" />EchoSign</div> : <Wordmark />}
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className="button header-button" aria-pressed={contrast} onClick={toggleContrast}>
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg>
-              Высокий контраст
-            </button>
+            <ContrastButton active={contrast} toggle={toggleContrast} />
             {access && <button type="button" className="button header-button" disabled={signingOut} onClick={() => void logout()}>
               {signingOut ? "Выходим..." : "Выйти"}
             </button>}
           </div>
         </div>
       </header>
-      <main className="page main" id="main" tabIndex={-1}>
+      <main className="page main" id={access ? "main" : "login"} tabIndex={-1}>
         {error && access && <p className="notice" role="alert">{error}</p>}
         {loading ? <p role="status">Проверяем вход...</p>
           : access ? <Workspace key={access.user.id} reviewer={access.user.role === "reviewer"} blocked={signingOut} />
@@ -129,7 +135,10 @@ function Login({ initialError }: { initialError: string }) {
   const [error, setError] = useState(initialError);
   const [shown, setShown] = useState(false);
   const emailField = useRef<HTMLInputElement>(null);
-  useEffect(() => { emailField.current?.focus(); }, []);
+  useEffect(() => {
+    document.documentElement.scrollTop = 0;
+    emailField.current?.focus({ preventScroll: true });
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,6 +159,7 @@ function Login({ initialError }: { initialError: string }) {
     <div className="entry">
     <form className="login" onSubmit={(event) => void submit(event)}>
       <div>
+        <a href="#top" className="back-home">На главную</a>
         <h1>Вход в EchoSign</h1>
         <p className="muted">Войдите с рабочей учетной записью.</p>
       </div>
@@ -170,7 +180,7 @@ function Login({ initialError }: { initialError: string }) {
         <svg aria-hidden="true" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
       </button>
     </form>
-    <div className="illustration"><img src="/conversation.webp" alt="" /></div>
+    <div className="illustration"><img src="/ala-too-mobile.webp" alt="" /></div>
     </div>
   );
 }

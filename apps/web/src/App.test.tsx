@@ -58,6 +58,7 @@ let accessRejected: boolean;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/");
   localStorage.clear();
   MockSocket.instances = [];
   vi.stubGlobal("WebSocket", MockSocket);
@@ -140,12 +141,41 @@ afterEach(async () => {
 
 async function signIn() {
   const user = userEvent.setup({ delay: null });
+  await user.click(await screen.findByRole("link", { name: "Войти" }));
   await user.type(await screen.findByLabelText("Рабочая почта"), credentials.email);
   await user.type(screen.getByLabelText("Пароль"), credentials.password);
   await user.click(screen.getByRole("button", { name: "Войти" }));
   await screen.findByRole("button", { name: "Создать QR-сессию" });
   return user;
 }
+
+describe("Public introduction", () => {
+  it("shows local examples in both languages without creating a session", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    expect(await screen.findByText("Возьмите талон.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Кыргызча" }));
+    expect(screen.getByText("Талон алыңыз.")).toHaveAttribute("lang", "ky");
+    await user.click(screen.getByRole("button", { name: "Больница" }));
+    expect(screen.getByText("Жолдомоңузду көрсөтүңүз.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Банк" }));
+    await user.click(screen.getByRole("button", { name: "Русский" }));
+    expect(screen.getByText("Покажите паспорт.")).toBeVisible();
+    expect(fetchMock.mock.calls.every(([url]) => url === "/v1/auth/refresh")).toBe(true);
+  });
+
+  it("allows a bookmarked staff entrance and a return to the public page", async () => {
+    window.history.replaceState(null, "", "#login");
+    render(<App />);
+    expect(await screen.findByLabelText("Рабочая почта")).toHaveFocus();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("link", { name: "Перейти к содержимому" }));
+    expect(window.location.hash).toBe("#login");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "login");
+    await user.click(screen.getByRole("link", { name: "На главную" }));
+    expect(await screen.findByRole("heading", { name: /Разговор/ })).toBeVisible();
+  });
+});
 
 describe("Operator console", () => {
   it("requires a new history choice for each visitor", async () => {
@@ -303,7 +333,7 @@ describe("Operator console", () => {
 
   it("supports keyboard activation and persists high contrast", async () => {
     const view = render(<App />);
-    await screen.findByLabelText("Рабочая почта");
+    await screen.findByRole("heading", { name: /Разговор/ });
     const toggle = screen.getByRole("button", { name: "Высокий контраст" });
     toggle.focus();
     await userEvent.setup({ delay: null }).keyboard("[Space]");
@@ -311,7 +341,7 @@ describe("Operator console", () => {
     expect(toggle.closest("[data-contrast]")).toHaveAttribute("data-contrast", "high");
     view.unmount();
     render(<App />);
-    await screen.findByLabelText("Рабочая почта");
+    await screen.findByRole("heading", { name: /Разговор/ });
     expect(screen.getByRole("button", { name: "Высокий контраст" })).toHaveAttribute("aria-pressed", "true");
   });
 });

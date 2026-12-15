@@ -127,6 +127,7 @@ test("live operator login, QR pairing, dialogue, reconnect and close", { timeout
   const login = page.getByRole("button", { name: "Войти", exact: true });
   const create = page.getByRole("button", { name: "Создать QR-сессию" });
   await page.goto(webOrigin);
+  await page.getByRole("link", { name: "Войти", exact: true }).click();
   await page.getByLabel("Рабочая почта").fill(email);
   await page.getByLabel("Пароль").fill(password);
   const [loginResponse] = await Promise.all([waitForPost("/v1/auth/login"), login.click()]);

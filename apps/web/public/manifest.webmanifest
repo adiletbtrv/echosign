@@ -3,7 +3,7 @@
   "name": "EchoSign - рабочая консоль",
   "short_name": "EchoSign",
   "lang": "ru",
-  "start_url": "/",
+  "start_url": "/#login",
   "display": "standalone",
   "background_color": "#eef3ef",
   "theme_color": "#162f2e",
