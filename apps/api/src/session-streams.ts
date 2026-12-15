@@ -5,6 +5,7 @@ import type { Inference, InferenceResult } from './inference.ts'
 import type { RecordDelivery } from './history.ts'
 import { findPhraseCard, findReply } from './phrase-cards.ts'
 import type { SessionView } from './sessions.ts'
+import type { Delivery, StreamRelay } from './stream-relay.ts'
 import type { StreamGrant, StreamTickets } from './stream-tickets.ts'
 import { parseStreamMessage, streamMessageDigest, type ClientStreamMessage } from './stream-messages.ts'
 import { STREAM_HEARTBEAT_INTERVAL_MS, STREAM_MAX_MESSAGE_BYTES } from './stream-transport.ts'
@@ -36,6 +37,7 @@ type Ledger = {
 
 type Room = {
   session: SessionView
+  claims: Partial<Record<Role, string>>
   peers: Partial<Record<Role, Peer>>
   ledgers: Record<Role, Ledger>
   tail: Promise<void>
@@ -109,17 +111,58 @@ export class SessionStreams {
   private readonly inference?: Inference
   private readonly recordInference?: RecordInference
   private readonly recordDelivery?: RecordDelivery
+  private readonly relay?: StreamRelay
   private activeInference = 0
 
   constructor(
     tickets: StreamTickets, clock: Clock,
     inference?: Inference, recordInference?: RecordInference, recordDelivery?: RecordDelivery,
+    relay?: StreamRelay,
   ) {
     this.tickets = tickets
     this.clock = clock
     this.inference = inference
     this.recordInference = recordInference
     this.recordDelivery = recordDelivery
+    this.relay = relay
+    if (relay) {
+      relay.interrupted = () => {
+        for (const room of this.rooms.values()) {
+          for (const peer of Object.values(room.peers)) peer.socket.close(1012)
+        }
+      }
+      relay.receive = packet => {
+        const room = this.rooms.get(packet.sessionId)
+        if (!room) return
+        if (packet.kind === 'claim') {
+          room.claims[packet.role] = packet.claim
+          room.peers[packet.role]?.socket.close(4003)
+          return
+        }
+        this.queue(room, async () => {
+          if (packet.final) {
+            const { id, messageId, fingerprint } = packet.final
+            room.ledgers.operator.seen.set(id, fingerprint)
+            room.ledgers.operator.finals.set(messageId, fingerprint)
+          }
+          for (const delivery of packet.deliveries) {
+            const peer = room.peers[delivery.role]
+            if (peer?.resumed && peer.socket.readyState === peer.socket.OPEN) {
+              try {
+                const session = await this.inspect(peer)
+                if (!session) continue
+                this.apply(room, session)
+                if (session.endedAt) return
+              } catch {
+                peer.socket.close(1012)
+                continue
+              }
+            }
+            this.deliver(room, delivery)
+          }
+        })
+      }
+    }
     this.timer = setInterval(() => this.poll(), 2_000).unref()
   }
 
@@ -128,7 +171,7 @@ export class SessionStreams {
     let room = this.rooms.get(id)
     if (!room) {
       room = {
-        session: grant.session, peers: {}, tail: Promise.resolve(), polling: false,
+        session: grant.session, claims: {}, peers: {}, tail: Promise.resolve(), polling: false,
         ledgers: { operator: ledger(this.clock()), mobile: ledger(this.clock()) },
       }
       this.rooms.set(id, room)
@@ -147,6 +190,20 @@ export class SessionStreams {
         return
       }
       if (socket.readyState !== socket.OPEN) return
+      if (this.relay) {
+        const claim = randomUUID()
+        socket.once('close', () => this.relay?.release())
+        try {
+          await this.relay.acquire()
+          if (socket.readyState !== socket.OPEN) return
+          await this.relay.send({ kind: 'claim', sessionId: id, role: grant.role, claim })
+        } catch {
+          socket.close(1012)
+          return
+        }
+        if (stream.claims[grant.role] !== claim) return socket.close(4003)
+        if (socket.readyState !== socket.OPEN) return
+      }
       stream.peers[grant.role]?.socket.close(4003)
       stream.peers[grant.role] = peer
       if (grant.bearerExpiresAt < Date.parse(session.expiresAt)) {
@@ -190,6 +247,7 @@ export class SessionStreams {
 
   stop() {
     clearInterval(this.timer)
+    this.relay?.stop()
     for (const room of this.rooms.values()) room.inferenceAbort?.abort()
     this.rooms.clear()
   }
@@ -198,7 +256,8 @@ export class SessionStreams {
     room.tail = room.tail.then(() => {
       if (this.rooms.get(room.session.id) === room) return work()
     }).catch(() => {
-      if (peer) fail(peer, 'TEMPORARY_UNAVAILABLE')
+      if (peer && !peer.resumed) peer.socket.close(1012)
+      else if (peer) fail(peer, 'TEMPORARY_UNAVAILABLE')
     })
     return room.tail
   }
@@ -324,7 +383,7 @@ export class SessionStreams {
         received.seen.set(incoming.id, fingerprint)
       }
     } else if (incoming.type === 'landmarks.window') {
-      if (this.landmarks(room, peer, received, incoming)) received.seen.set(incoming.id, fingerprint)
+      if (await this.landmarks(room, peer, received, incoming)) received.seen.set(incoming.id, fingerprint)
     } else {
       received.seen.set(incoming.id, fingerprint)
     }
@@ -340,8 +399,7 @@ export class SessionStreams {
     peer.resumed = true
   }
 
-  private publish(room: Room, role: Role, type: string, payload: object, replayable = false) {
-    const message = event(room.session.id, type, payload)
+  private deliver(room: Room, { event: message, role, replayable }: Delivery) {
     if (replayable) {
       const now = this.clock()
       const tail = room.ledgers[role]
@@ -383,27 +441,36 @@ export class SessionStreams {
           operatorText: sourceText, mobileText: phrase ? phrase[mobileLocale] : sourceText,
         })
       }
-      received.finals.set(messageId, fingerprint)
-      ack(peer, incoming.id)
     } else {
       const now = this.clock()
       if (now - received.lastInterimAt < 250) return false
       received.lastInterimAt = now
     }
 
+    const deliveries: Delivery[] = []
     for (const role of roles) {
       const targetLocale = (role === 'operator' ? room.session.operatorLocale : room.session.mobileLocale) ?? locale
       if (phase === 'interim' && targetLocale !== locale) continue
-      this.publish(room, role, 'operator.message', {
+      const message = event(room.session.id, 'operator.message', {
         messageId, phase, source, phraseId, locale: phrase ? targetLocale : locale,
         text: phrase ? phrase[targetLocale] : sourceText, sourceLocale: locale, sourceText,
         languageFallback: !phrase && targetLocale !== locale,
-      }, phase === 'final')
+      })
+      deliveries.push({ role, event: message, replayable: phase === 'final' })
     }
+    await this.relay?.send({
+      kind: 'events', sessionId: room.session.id, deliveries,
+      final: phase === 'final' ? { id: incoming.id, messageId, fingerprint } : undefined,
+    })
+    if (phase === 'final') {
+      received.finals.set(messageId, fingerprint)
+      ack(peer, incoming.id)
+    }
+    for (const delivery of deliveries) this.deliver(room, delivery)
     return true
   }
 
-  private landmarks(
+  private async landmarks(
     room: Room, peer: Peer, received: Ledger, incoming: Extract<ClientStreamMessage, { type: 'landmarks.window' }>,
   ) {
     const { seq, captureStartMs, frames } = incoming.payload
@@ -429,7 +496,7 @@ export class SessionStreams {
     const operator = room.session.operatorLocale
     const job = { peer, incoming, locales: { operator, mobile: room.session.mobileLocale ?? operator } }
     if (!hasHands) {
-      this.translation(room, job, {
+      await this.translation(room, job, {
         status: 'no_hands', text: null, translations: null, glosses: [], confidence: null, reason: null, modelVersion: null,
       })
     } else if (!this.inference) {
@@ -442,15 +509,18 @@ export class SessionStreams {
     return true
   }
 
-  private translation(room: Room, job: InferenceJob, result: InferenceResult) {
-    for (const role of roles) {
+  private async translation(room: Room, job: InferenceJob, result: InferenceResult) {
+    const deliveries = roles.map(role => {
       const locale = job.locales[role]
-      this.publish(room, role, 'translation.result', {
+      const message = event(room.session.id, 'translation.result', {
         windowId: job.incoming.id, seq: job.incoming.payload.seq, status: result.status, locale,
         text: result.translations?.[locale] ?? null, glosses: result.glosses,
         confidence: result.confidence, reason: result.reason, modelVersion: result.modelVersion,
       })
-    }
+      return { role, event: message, replayable: result.status === 'translated' }
+    })
+    await this.relay?.send({ kind: 'events', sessionId: room.session.id, deliveries })
+    for (const delivery of deliveries) this.deliver(room, delivery)
   }
 
   private runInference(room: Room, job: InferenceJob, inference: Inference) {
@@ -486,7 +556,7 @@ export class SessionStreams {
                 })
                 if (abort.signal.aborted) return
               }
-              if (result) this.translation(room, job, result)
+              if (result) await this.translation(room, job, result)
               else fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)
             } catch {
               fail(peer, 'TEMPORARY_UNAVAILABLE', incoming.id)

@@ -11,6 +11,7 @@ import type { Inference } from './inference.ts'
 import { historyLifetime, listMessages, saveDelivery } from './history.ts'
 import { phraseDeck } from './phrase-cards.ts'
 import { Sessions } from './sessions.ts'
+import { StreamRelay } from './stream-relay.ts'
 import { SessionStreams } from './session-streams.ts'
 import { StreamTickets } from './stream-tickets.ts'
 import { installStreamTransport } from './stream-transport.ts'
@@ -19,6 +20,7 @@ type Options = {
   pool: Pool
   replayKey: Buffer
   allowedOrigins: readonly string[]
+  distributedStreams?: boolean
   crossSiteRefreshCookie?: boolean
   trustProxy?: boolean | string
   inferenceReady: () => Promise<boolean>
@@ -52,7 +54,7 @@ function requestError(error: unknown): ApiError {
 }
 
 export function buildApp({
-  pool, replayKey, allowedOrigins, crossSiteRefreshCookie, inferenceReady, inference, trustProxy = false, clock = Date.now,
+  pool, replayKey, distributedStreams, allowedOrigins, crossSiteRefreshCookie, inferenceReady, inference, trustProxy = false, clock = Date.now,
 }: Options) {
   const app = Fastify({ bodyLimit: 16_384, trustProxy, genReqId: () => randomUUID(), requestIdHeader: false })
   const auth = new Auth(pool, clock, crossSiteRefreshCookie)
@@ -68,7 +70,7 @@ export function buildApp({
         // Retention failures must not prevent a live conversation.
         app.log.warn('Unable to save a final message.')
       }
-    })
+    }, distributedStreams ? new StreamRelay(pool, replayKey) : undefined)
   installStreamTransport(app, {
     allowedOrigins,
     redeem: (ticket, sessionId) => tickets.consume(ticket, sessionId),

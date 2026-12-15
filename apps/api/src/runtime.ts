@@ -22,6 +22,7 @@ pool.on('error', () => process.stderr.write('Idle database connection lost.\n'))
 
 export const app = buildApp({
   pool,
+  distributedStreams: process.env.STREAM_RELAY === 'true' || process.env.VERCEL === '1',
   replayKey: Buffer.from(QR_REPLAY_KEY, 'hex'),
   allowedOrigins: AUTH_ALLOWED_ORIGINS?.split(',').map(origin => origin.trim()) ?? [],
   crossSiteRefreshCookie: process.env.AUTH_CROSS_SITE_REFRESH_COOKIE === 'true',

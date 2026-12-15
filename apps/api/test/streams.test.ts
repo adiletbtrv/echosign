@@ -14,7 +14,7 @@ if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL })
 const origin = 'https://operator.example.test'
 let now = Date.now()
-const options = { pool, replayKey: randomBytes(32), allowedOrigins: [origin], inferenceReady: async () => true, clock: () => now }
+const options = { pool, distributedStreams: true, replayKey: randomBytes(32), allowedOrigins: [origin], inferenceReady: async () => true, clock: () => now }
 const api = buildApp(options)
 const inferenceJobs: ReturnType<typeof Promise.withResolvers<InferenceResult>>[] = []
 const otherApi = buildApp({
@@ -439,5 +439,60 @@ test('resume reports a gap for an expired cursor and an open socket stops after 
     assert.equal(await renewed.closed, 4002)
   } finally {
     for (const client of clients) client.terminate()
+  }
+})
+
+test('different API instances relay both directions and replace only the reconnecting peer', { timeout: 30000 }, async () => {
+  const owner = await signIn()
+  const { session, qr } = await create(owner.accessToken)
+  const guest = await join(qr.payload.joinCode)
+  const id = session.id
+  const staff = new Client(id, (await mint(id, owner.accessToken)).ticket, true)
+  const mobile = new Client(id, (await mint(id, guest.accessToken)).ticket, false, otherHost)
+  let replacement: Client | undefined
+  let switched: Client | undefined
+  try {
+    for (const client of [staff, mobile]) {
+      await client.next('session.ready')
+      await client.resume(null)
+      await client.next('session.state')
+    }
+    const text = Array.from({ length: 1000 }, (_, n) => String.fromCodePoint(0x20000 + n)).join('')
+    const outgoing = { messageId: randomUUID(), source: 'typed', phase: 'final', locale: 'ru', text, phraseId: null }
+    const sent = staff.send('operator.message', outgoing)
+    assert.equal((await staff.next('event.ack')).payload.eventId, sent)
+    await staff.next('operator.message')
+    const delivered = await mobile.next('operator.message')
+    assert.equal(delivered.payload.text, text)
+    mobile.send('landmarks.window', {
+      seq: 1, captureStartMs: 0, durationMs: 500, captureFormat: 'mediapipe_hands_v1',
+      frames: Array.from({ length: 15 }, () => ({ left: null, right: null })),
+    })
+    await mobile.next('event.ack')
+    assert.equal((await mobile.next('translation.result')).payload.locale, 'ky')
+    assert.equal((await staff.next('translation.result')).payload.locale, 'ru')
+    replacement = new Client(id, (await mint(id, guest.accessToken)).ticket)
+    await replacement.next('session.ready')
+    assert.equal(await mobile.closed, 4003)
+    await replacement.resume(delivered.id)
+    await replacement.next('session.state')
+    staff.send('operator.message', { ...outgoing, messageId: randomUUID(), text: 'Done' })
+    await staff.next('event.ack')
+    assert.equal((await replacement.next('operator.message')).payload.text, 'Done')
+    switched = new Client(id, (await mint(id, owner.accessToken)).ticket, true, otherHost)
+    await switched.next('session.ready')
+    assert.equal(await staff.closed, 4003)
+    await switched.resume(null)
+    await switched.next('operator.message')
+    await switched.next('session.state')
+    switched.send('operator.message', outgoing, sent)
+    assert.equal((await switched.next('event.ack')).payload.status, 'duplicate')
+    switched.send('operator.message', { ...outgoing, text: 'Changed' })
+    assert.equal((await switched.next('error')).payload.code, 'CONFLICT')
+  } finally {
+    switched?.terminate()
+    staff.terminate()
+    mobile.terminate()
+    replacement?.terminate()
   }
 })
