@@ -71,6 +71,22 @@ class LandmarkWindowBuilderTest {
     }
 
     @Test
+    fun `flushing before a camera pause advances the capture timeline`() {
+        val builder = LandmarkWindowBuilder(sessionOriginMs = 1000L)
+        builder.addFrame(CapturedHandFrame(1010L, validHand(0.1), null))
+        val beforePause = builder.flushCurrentWindow()!!
+
+        builder.addFrame(CapturedHandFrame(1390L, validHand(0.8), null))
+        builder.addFrame(CapturedHandFrame(1505L, validHand(0.9), null))
+        val afterPause = builder.addFrame(CapturedHandFrame(2000L, null, null)).single()
+
+        assertEquals(beforePause.seq + 1, afterPause.seq)
+        assertEquals(beforePause.captureStartMs + 500L, afterPause.captureStartMs)
+        assertEquals(validHand(0.9), afterPause.frames[0].left)
+        assertTrue(afterPause.frames.drop(1).all { it.left == null && it.right == null })
+    }
+
+    @Test
     fun `single pending queue discards expired windows older than 1 second`() {
         var now = 1000L
         val queue = SinglePendingWindowQueue { now }

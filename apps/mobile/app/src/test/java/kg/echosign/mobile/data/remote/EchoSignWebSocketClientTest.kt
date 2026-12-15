@@ -1,8 +1,12 @@
 package kg.echosign.mobile.data.remote
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -42,6 +46,39 @@ class EchoSignWebSocketClientTest {
     fun tearDown() {
         client.disconnect("Test finished")
         runCatching { server.shutdown() }
+    }
+
+    @Test
+    fun `ignores a canceled ticket result after replacing the same session`() = runBlocking {
+        client = EchoSignWebSocketClient(
+            okHttpClient = OkHttpClient(),
+            wsBaseUrl = server.url("/").toString().replace("http://", "ws://"),
+            scope = this
+        )
+        val oldTicketRequested = CompletableDeferred<Unit>()
+        client.connect(sessionId) {
+            oldTicketRequested.complete(Unit)
+            try {
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                Result.failure(HttpStatusException(401, "Stale ticket request"))
+            }
+        }
+        try {
+            withTimeout(2_000) {
+                oldTicketRequested.await()
+                val newTicketRequested = CompletableDeferred<Unit>()
+                client.connect(sessionId) {
+                    newTicketRequested.complete(Unit)
+                    awaitCancellation()
+                }
+                newTicketRequested.await()
+                yield()
+                assertEquals(WsConnectionState.Disconnected, client.connectionState.value)
+            }
+        } finally {
+            client.disconnect("Test finished")
+        }
     }
 
     @Test

@@ -80,7 +80,6 @@ class LandmarkWindowBuilder(
 
         if (frame.timestampMs >= currentWindowStartMs + WINDOW_DURATION_MS) {
             flushCurrentWindow()?.let { emitted.add(it) }
-            currentWindowStartMs += WINDOW_DURATION_MS
 
             val emptyWindowsToSkip = (frame.timestampMs - currentWindowStartMs) / WINDOW_DURATION_MS
             if (emptyWindowsToSkip > 0L) {
@@ -107,6 +106,7 @@ class LandmarkWindowBuilder(
         val seq = nextSeq
         val startOffset = (currentWindowStartMs - sessionOriginMs).coerceAtLeast(0L)
         advanceSeq(1L)
+        currentWindowStartMs += WINDOW_DURATION_MS
         resetSlots()
 
         if (!hasHands) {

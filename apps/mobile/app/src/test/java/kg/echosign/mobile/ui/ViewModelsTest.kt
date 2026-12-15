@@ -135,7 +135,7 @@ class ViewModelsTest {
         val ws = EchoSignWebSocketClient(OkHttpClient(), "ws://127.0.0.1:1")
         val store = SessionStore()
         val tts = FakeTtsController()
-        val vm = SessionViewModel(api, ws, store, tts)
+        val vm = SessionViewModel(api, ws, store, tts, clockMs = { 0L })
 
         vm.speakMessage(DialogueMessage("1", DialogueAuthor.OPERATOR, "Draft", LocaleCode.RU, isInterim = true))
         assertTrue(tts.spoken.isEmpty())
@@ -266,7 +266,7 @@ class ViewModelsTest {
         val ws = EchoSignWebSocketClient(OkHttpClient(), wsUrl, reconnectDelaysMs = listOf(10L))
         val store = SessionStore()
         val tts = FakeTtsController()
-        val vm = SessionViewModel(api, ws, store, tts)
+        val vm = SessionViewModel(api, ws, store, tts, clockMs = { 0L })
 
         fun enqueueSessionFlow(sessionId: String) {
             server.enqueue(

@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -142,6 +144,8 @@ class EchoSignWebSocketClient(
     }
 
     private fun openSocketLocked(sessionId: String, ticket: String) {
+        isReplaying = false
+        pendingGapWarning = false
         _connectionState.value = if (reconnectAttempt == 0) {
             WsConnectionState.Connecting
         } else {
@@ -177,8 +181,10 @@ class EchoSignWebSocketClient(
             }
             if (synchronized(stateLock) { manualDisconnect }) return@launch
 
+            val context = currentCoroutineContext()
             val ticketResult = provider()
             synchronized(stateLock) {
+                context.ensureActive()
                 if (manualDisconnect || currentSessionId != sessionId) return@synchronized
                 ticketResult.fold(
                     onSuccess = { ticket ->
@@ -215,7 +221,6 @@ class EchoSignWebSocketClient(
         override fun onOpen(webSocket: WebSocket, response: Response) {
             synchronized(stateLock) {
                 if (webSocket !== activeSocket) return
-                reconnectAttempt = 0
                 _connectionState.value = WsConnectionState.Resuming
             }
         }
@@ -306,7 +311,8 @@ class EchoSignWebSocketClient(
                             manualDisconnect = true
                             _connectionState.value = WsConnectionState.Ended(reason = session.status.name)
                             shouldCloseTerminal = true
-                        } else if (wasReplaying || _connectionState.value is WsConnectionState.Resuming) {
+                        } else if (wasReplaying) {
+                            reconnectAttempt = 0
                             _connectionState.value = WsConnectionState.Connected(hasGap = pendingGapWarning)
                             pendingGapWarning = false
                         }

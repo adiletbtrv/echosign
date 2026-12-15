@@ -1,5 +1,6 @@
 package kg.echosign.mobile.ui.session
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kg.echosign.mobile.capture.CapturedHandFrame
@@ -14,6 +15,7 @@ import kg.echosign.mobile.data.remote.dto.LocaleCode
 import kg.echosign.mobile.data.remote.dto.TranslationStatus
 import kg.echosign.mobile.data.remote.dto.WsIncomingEvent
 import kg.echosign.mobile.speech.TtsController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +61,7 @@ class SessionViewModel(
     private val wsClient: EchoSignWebSocketClient,
     private val sessionStore: SessionStore,
     private val ttsController: TtsController,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { SystemClock.uptimeMillis() }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -138,10 +140,11 @@ class SessionViewModel(
     }
 
     fun stopCamera() {
+        if (!_uiState.value.isCameraActive) return
+        _uiState.update { it.copy(isCameraActive = false) }
         windowBuilder?.flushCurrentWindow()?.let { window ->
             sendOrQueueWindow(window)
         }
-        _uiState.update { it.copy(isCameraActive = false) }
     }
 
     fun onCameraUnavailable() {
@@ -158,11 +161,12 @@ class SessionViewModel(
     }
 
     fun onHandFrameCaptured(frame: CapturedHandFrame) {
-        if (!_uiState.value.isCameraActive) return
-        val builder = windowBuilder ?: LandmarkWindowBuilder(frame.timestampMs).also { windowBuilder = it }
-        val completedWindows = builder.addFrame(frame)
-        for (window in completedWindows) {
-            sendOrQueueWindow(window)
+        viewModelScope.launch {
+            if (!_uiState.value.isCameraActive) return@launch
+            val builder = windowBuilder ?: LandmarkWindowBuilder(frame.timestampMs).also { windowBuilder = it }
+            for (window in builder.addFrame(frame)) {
+                sendOrQueueWindow(window)
+            }
         }
     }
 
@@ -184,6 +188,7 @@ class SessionViewModel(
         pendingQueue.clear()
         windowBuilder = null
         activeSessionId = null
+        wsClient.disconnect("Changing session")
         sessionStore.clearSession()
         _uiState.update {
             it.copy(
@@ -225,7 +230,9 @@ class SessionViewModel(
     }
 
     private fun sendOrQueueWindow(window: kg.echosign.mobile.data.remote.dto.LandmarksWindowPayload) {
-        if (!wsClient.sendLandmarksWindow(window)) {
+        if (wsClient.sendLandmarksWindow(window)) {
+            pendingQueue.clear()
+        } else {
             pendingQueue.enqueue(window)
         }
     }
@@ -243,6 +250,8 @@ class SessionViewModel(
             } else {
                 Result.failure(HttpStatusException(response.code(), "HTTP ${response.code()}"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -301,10 +310,12 @@ class SessionViewModel(
             wsClient.events.collect { received ->
                 when (val event = received.event) {
                     is WsIncomingEvent.SessionState -> {
+                        if (event.sessionId != activeSessionId) return@collect
                         sessionStore.updateSession(event.payload.session)
                     }
 
                     is WsIncomingEvent.OperatorMessage -> {
+                        if (event.sessionId != activeSessionId) return@collect
                         val payload = event.payload
                         val msg = DialogueMessage(
                             id = payload.messageId,
@@ -318,6 +329,7 @@ class SessionViewModel(
                     }
 
                     is WsIncomingEvent.TranslationResult -> {
+                        if (event.sessionId != activeSessionId) return@collect
                         val payload = event.payload
                         when (payload.status) {
                             TranslationStatus.TRANSLATED -> {
@@ -352,13 +364,14 @@ class SessionViewModel(
                             }
                             TranslationStatus.NO_HANDS -> {
                                 _uiState.update {
-                                    it.copy(showNoHandsHint = true)
+                                    it.copy(showUncertainPrompt = false, showNoHandsHint = true)
                                 }
                             }
                         }
                     }
 
                     is WsIncomingEvent.ServerError -> {
+                        if (event.sessionId != activeSessionId) return@collect
                         val bannerError = when (event.payload.code) {
                             "TEMPORARY_UNAVAILABLE" -> SessionBannerError.TemporaryUnavailable
                             else -> SessionBannerError.Protocol(event.payload.code)
