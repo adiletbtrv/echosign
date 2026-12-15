@@ -1,20 +1,20 @@
 # EchoSign - приемка к 21 декабря 2026 года
 
-Срез на 16 декабря, время UTC+6. [Все задачи этапа](https://github.com/adiletbtrv/echosign/milestone/1) · [Открытые блокеры](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Ablocked) · [Ручная проверка](QA_GUIDE.md)
+Срез на 16 декабря. [Все задачи этапа](https://github.com/adiletbtrv/echosign/milestone/1) · [Открытые блокеры](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Ablocked) · [Ручная проверка](QA_GUIDE.md)
 
-**16 декабря.** [API](https://echosign-api.vercel.app/health) и [распознавание](https://echosign-api.vercel.app/ready) доступны на Vercel. Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне [соберите APK с новым адресом](../apps/mobile/README.md). Старые APK с адресом Railway не подходят.
+**16 декабря.** [API](https://echosign-api.vercel.app/health) и [распознавание](https://echosign-api.vercel.app/ready) доступны на Vercel. Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне скачайте сборку из таблицы ниже. Убедитесь, что адрес API совпадает с указанным в [инструкции Android](../apps/mobile/README.md).
 
 ## Какие версии проверяем
 
 | Компонент | Версия и результат |
 | --- | --- |
-| [Консоль](https://echosign-staging.vercel.app) и [API](https://echosign-api.vercel.app/health) | Vercel и Supabase, миграция 003. Проверены адрес в веб-сборке, CORS и сетевой сценарий по тестовому QR. Повторите вход в браузере. |
-| [Android APK](../apps/mobile/README.md) | Проверьте адрес Vercel и SHA-256 из той же сборки. Для приемки нужен прогон на телефоне Искака. |
-| Распознавание | [Готовность](https://echosign-api.vercel.app/ready) вернула 200. Сервис slovo-isolated-4-v1 обработал синтетический запрос. [Оценка Slovo](GESTURE_CHECK.md) дала 8 верных переводов из 25 выданных. Живой сценарий требует проверки. |
+| [Консоль](https://echosign-staging.vercel.app) и [API](https://echosign-api.vercel.app/health) | Vercel и Supabase, миграция 003. Проверены CORS, вход оператора через API, обновление токена, выход и два процесса WSS. В браузере проверьте восстановление входа после обновления страницы. |
+| [Android APK и SHA-256](https://github.com/adiletbtrv/echosign/pull/28/checks) | Откройте последний успешный запуск mobile-ci. Скачайте app-debug.apk и сверьте SHA-256 из того же архива. Для приемки нужен прогон на телефоне Искака. |
+| Распознавание | [Готовность](https://echosign-api.vercel.app/ready) вернула 200. На пяти записях через WSS получены три перевода RU/KY, один отказ и один ответ об отсутствии рук. [Оценка Slovo](GESTURE_CHECK.md) дала 8 верных переводов из 25 выданных. Живой сценарий требует проверки. |
 
 ## План на 16-21 декабря
 
-| Срок (UTC+6) | Что должно быть готово |
+| Срок | Что должно быть готово |
 | --- | --- |
 | 16.12 12:00 | Подтвердите свои задачи в Issues и укажите риски. Адилет сообщает в [#2](https://github.com/adiletbtrv/echosign/issues/2) о доступности API и раздает доступы лично. Искак проверяет Android-часть [#28](https://github.com/adiletbtrv/echosign/pull/28). |
 | 16.12 18:00 | Атай, Искак и Адилет повторяют AT-08, AT-02 и AT-03 в Brave с физическим телефоном. Проверьте QR, RU/KY, потерю связи и закрытие. Диана и Адилет сверяют семь спорных фраз и G14 в [словаре](qa/gesture_dictionary_template.md). |
@@ -46,7 +46,7 @@
 
 [Заблокировано](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Ablocked) · [В работе](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Ain-progress) · [К выполнению](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Aready) · [На ревью](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Areview) · [На проверке](https://github.com/adiletbtrv/echosign/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Aqa)
 
-Сроки указаны в UTC+6. Изменения внесите в Issue и поле "Срок" на доске. Метка QA означает готовность к проверке. Закрывайте задачи после приемки и переноса в `main`.
+Изменения внесите в Issue и поле "Срок" на доске. Метка QA означает готовность к проверке. Закрывайте задачи после приемки и переноса в `main`.
 
 | Задача | Владелец | Срок | Статус | Следующий шаг |
 | --- | --- | --- | --- | --- |
