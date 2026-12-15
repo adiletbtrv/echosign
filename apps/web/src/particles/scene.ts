@@ -2,11 +2,11 @@ import { createRenderer } from "./renderer";
 
 export const poses = ["Ладонь", "Один", "Два", "Три", "Четыре", "Пять", "Логотип EchoSign"] as const;
 const logoIndex = poses.length - 1;
-const ease = (t: number) => t * t * (3 - 2 * t);
+const tapSeconds = .95;
 
 export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduced: boolean,
-  onChange: (index: number, paused: boolean) => void) {
-  const renderer = createRenderer(canvas, data);
+  onChange: (index: number, paused: boolean) => void, software = false) {
+  const renderer = createRenderer(canvas, data, software);
   let visible = false, paused = reduced;
   let index = 0, nextIndex = 0;
   let gather = 0, held = false, preview = 0;
@@ -17,20 +17,20 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
   let slowFrames = 0, samples = 0;
   // Middle, ring, little finger and thumb. The index finger stays extended.
   const bends = new Float32Array(4);
-  const start = new Float32Array(4);
-  let progress = 1, duration = 1, mark = 0, startMark = 0;
+  let mark = 0, scattering = false;
 
   function draw() {
-    renderer.draw(time, bends, mark, gather, yaw + .11 * Math.sin(time * .72), pitch + .04 * Math.cos(time));
+    const drift = 1 - mark;
+    renderer.draw(time, bends, mark, gather, yaw + drift * .11 * Math.sin(time * .72),
+      pitch + drift * .04 * Math.cos(time));
   }
 
-  function interpolate() {
-    for (let i = 0; i < bends.length; i++) {
-      const target = index > 0 && index <= i + 1 ? 1 : 0;
-      const t = index === 1 ? Math.min(1, Math.max(0, (progress - i * .055) / .835)) : progress;
-      bends[i] = start[i] + (target - start[i]) * ease(t);
-    }
-    mark = startMark + ((index === logoIndex ? 1 : 0) - startMark) * ease(progress);
+  // Switch targets only in free flight. No finger or logo is ever warped
+  // directly into its successor, even when presses arrive mid-transition.
+  function setTarget() {
+    for (let i = 0; i < bends.length; i++) bends[i] = index > 0 && index <= i + 1 ? 1 : 0;
+    mark = index === logoIndex ? 1 : 0;
+    scattering = false;
   }
 
   function notify() {
@@ -41,14 +41,9 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
     held = true;
     preview = 0;
     index = nextIndex;
-    start.set(bends);
-    startMark = mark;
-    // During free flight the target is invisible. If interrupted, morph from
-    // the actual pose on screen, keeping every particle on a continuous path.
-    duration = index === logoIndex || mark > 0 ? .86 : .49;
-    progress = paused || gather === 0 ? 1 : 0;
+    scattering = gather > 0 && !paused;
+    if (!scattering) setTarget();
     targetYaw = targetPitch = 0;
-    interpolate();
     if (paused) {
       gather = 1;
       yaw = pitch = 0;
@@ -61,7 +56,7 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
     if (!held) return;
     held = false;
     if (kind !== "cancel") nextIndex = (index + 1) % poses.length;
-    preview = kind === "tap" ? 1.55 : 0;
+    preview = kind === "tap" ? tapSeconds : 0;
     if (paused && !preview) {
       gather = 0;
       draw();
@@ -93,10 +88,13 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
       preview = Math.max(0, preview - dt);
       if (!preview) notify();
     }
-    gather = held || preview > 0 ? Math.min(1, gather + dt / .46) : Math.max(0, gather - dt / .92);
-    if (progress < 1) {
-      progress = Math.min(1, progress + dt / duration);
-      interpolate();
+    if (scattering) {
+      gather = Math.max(0, gather - dt / .135);
+      if (!gather) setTarget();
+    } else if (held || preview > 0) {
+      gather = Math.min(1, gather + dt / .315);
+    } else {
+      gather = Math.max(0, gather - dt / .58);
     }
     const follow = 1 - Math.exp(-16 * dt);
     yaw += (targetYaw - yaw) * follow;
@@ -129,8 +127,7 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
       paused = value;
       if (paused) {
         gather = held || preview > 0 ? 1 : 0;
-        progress = 1;
-        interpolate();
+        setTarget();
         draw();
       }
       notify();
@@ -148,7 +145,7 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
         begin();
         release("tap");
       }
-      if (!held) preview = 1.55;
+      if (!held) preview = tapSeconds;
       targetYaw = x;
       targetPitch = y;
       if (paused) {

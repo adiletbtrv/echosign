@@ -5,7 +5,7 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in float digit;
 layout(location = 3) in vec3 curled;
 layout(location = 4) in vec3 curledNormal;
-layout(location = 5) in vec3 arc;
+layout(location = 5) in vec2 mark;
 uniform float time;
 uniform float gather;
 uniform vec4 flexion;
@@ -21,7 +21,7 @@ mat2 turn(float a) {
 
 vec3 orient(vec3 p) {
   p.xz = turn(rotation.x) * p.xz;
-  p.yz = turn(rotation.y - .12) * p.yz;
+  p.yz = turn(rotation.y - .12 * (1. - logo)) * p.yz;
   p.xy = turn(.22 * (1. - logo)) * p.xy;
   return p;
 }
@@ -45,38 +45,22 @@ void main() {
   path.xy += vec2(.055 * sin(.74 * time + a), .04 * cos(.6 * time));
 
   float bend = flexion[int(digit)];
-  float curve = 4. * bend * (1. - bend);
-  vec3 hand = mix(position, curled, bend) / 256. + arc * (curve / 1.5);
-  hand /= 125.;
+  vec3 hand = mix(position, curled, bend) / 32000.;
   float wrist = (1. - smoothstep(-.85, -.37, hand.y)) * (1. - logo);
-
-  // The five round strokes of the header mark, in its 40-unit viewBox.
-  // Allocate points by stroke length, including both caps.
-  float distanceAlong = seed.x * 100.;
-  float bar = distanceAlong < 9.4 ? 0. : distanceAlong < 32.8 ? 1. :
-              distanceAlong < 67.2 ? 2. : distanceAlong < 90.6 ? 3. : 4.;
-  const float heights[5] = float[5](5., 19., 30., 19., 5.);
-  const float offsets[5] = float[5](-2.5, -1.5, 0., .5, 1.5);
-  float height = heights[int(bar)];
-  float offset = offsets[int(bar)];
-  float along = strand * (.5 * height + 2.2);
-  float cap = along - clamp(along, -.5 * height, .5 * height);
-  float radius = sqrt(max(0., 4.84 - cap * cap));
-  float angle = fract(seed.x * 51.7 + seed.z * 7.1 + seed.y * seed.w * 13.) * 6.2831853;
-  vec3 radial = vec3(cos(angle) * radius, cap, sin(angle) * radius);
-  vec3 mark = vec3(8. * (bar - 2.) + radial.x, offset + along, radial.z) * .043;
-  float morph = smoothstep(.17 * seed.z, .83 + .17 * seed.z, logo);
-  float trail = 4. * morph * (1. - morph);
   float dust = smoothstep(.83, .97, seed.w);
   float swirl = phase + time * (.84 + seed.z * .61);
   vec3 flutter = vec3(cos(swirl), sin(swirl + strand), sin(swirl));
-  vec3 form = mix(hand, mark, morph) + flutter * (.004 + .086 * dust + wrist * wrist * .18);
-  vec3 n = orient(mix(mix(normal, curledNormal, bend), radial / 2.2, morph));
-  float pull = smoothstep(.22 * seed.z, .78 + .22 * seed.z, gather);
-  float mixAmount = seed.w > .97 ? 0. : pull * (1. - trail * (.55 + .44 * seed.y));
+  vec3 form = mix(hand, vec3(mark, depth * .055), logo);
+  form += flutter * (.003 + dust * mix(.086, .028, logo) + wrist * wrist * .18);
+  vec3 n = orient(mix(normal, curledNormal, bend));
+  // Small groups arrive together, with a few loose grains trailing behind.
+  float delay = .24 * seed.z + .1 * dust + .07 * (form.y + 1.);
+  float t = clamp((gather - delay) / .51, 0., 1.);
+  float pull = t * t * (3. - 2. * t);
+  float mixAmount = seed.w > .97 ? 0. : pull;
   vec3 p = mix(path, orient(form), mixAmount);
-  float twist = .84 * trail * pull + .95 * pull * (1. - pull);
-  p.xy = turn(twist * strand) * p.xy;
+  float arc = 4. * mixAmount * (1. - mixAmount);
+  p.xy += vec2(-path.y, path.x) * arc * (.13 + .24 * seed.y);
   p.xy *= 1. + .08 * p.z;
   gl_Position = vec4(p.xy + vec2(.015, -.01), 0., 1.);
 
@@ -85,8 +69,9 @@ void main() {
   float light = max(0., dot(n, vec3(.55, -.39, .73)));
   float shade = (.27 + .56 * light + .48 * rim) * (.38 + .62 * facing);
   shade *= (1. - .82 * wrist) * (1. - .62 * dust);
+  shade = mix(shade, .55 - .27 * dust, logo);
   float alpha = mix(.4 + .22 * depth - .23 * fleck, shade, mixAmount);
-  float value = clamp(.53 - p.y * .52 + .24 * depth + mixAmount * (light * .4 - .17), 0., 1.);
+  float value = clamp(.53 - p.y * .52 + .24 * depth + mixAmount * (1. - logo) * (light * .4 - .17), 0., 1.);
   vec3 blue = mix(vec3(.0, .42, 1.), vec3(.01, .029, .49), value);
   ink = vec4(blue, alpha * (.56 + seed.y * .81) * (1. - smoothstep(.935, 1., length(p.xy))));
   gl_PointSize = max(1.25, scale * (1.42 + seed.z * 1.62 + fleck * 1.4 + mixAmount * .6));

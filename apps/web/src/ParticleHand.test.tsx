@@ -42,10 +42,11 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
-it("keeps only the static poster without graphics support", () => {
-  vi.stubGlobal("WebGL2RenderingContext", undefined);
+it("keeps only the static poster without visibility tracking", () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
   const { container } = render(<ParticleHand />);
   expect(container.querySelector("img")).toHaveAttribute("src", "/motion/flight.webp");
   expect(screen.getByRole("button")).toBeDisabled();
@@ -63,7 +64,7 @@ it("keeps flying until a tap, then disperses without advancing the gesture", asy
   elapse(200);
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(0);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(1);
-  elapse(800);
+  elapse(500);
   expect(hand).toHaveAccessibleDescription(/^Ладонь\./);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   elapse(1800);
@@ -127,4 +128,38 @@ it("steps through all five gestures, mark and palm without animation in reduced 
   expect(renderer.draw.mock.lastCall?.[4]).toBe(-.22);
   fireEvent.keyDown(hand, { key: "Escape" });
   expect(hand).toHaveAccessibleDescription(/^Свободный полет\./);
+});
+
+it("releases the previous pose into flight before a rapid second tap assembles the next", async () => {
+  render(<ParticleHand />);
+  const hand = await surface();
+  fireEvent.click(hand);
+  elapse(360);
+  expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
+  renderer.draw.mockClear();
+  fireEvent.click(hand);
+  elapse(500);
+  expect(renderer.draw.mock.calls.some(call => call[3] === 0)).toBe(true);
+  expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
+  expect(Array.from(renderer.draw.mock.lastCall?.[1])).toEqual([1, 1, 1, 1]);
+});
+
+it("uses a fresh canvas with the same geometry if WebGL cannot start", async () => {
+  vi.mocked(createRenderer).mockImplementationOnce(() => { throw new Error("No WebGL"); });
+  render(<ParticleHand />);
+  await surface();
+  const [first, second] = vi.mocked(createRenderer).mock.calls;
+  expect(second[0]).not.toBe(first[0]);
+  expect(second[1]).toBe(first[1]);
+  expect(second[2]).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("allows local preview motion without changing the OS preference", async () => {
+  vi.stubEnv("VITE_PREVIEW_MOTION", "on");
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  render(<ParticleHand />);
+  await surface();
+  elapse(500);
+  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(.4);
 });

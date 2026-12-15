@@ -1,3 +1,5 @@
+import { sampleMark } from "./mark";
+import { createCanvasRenderer } from "./canvas";
 import vertex from "./palm.vert?raw";
 import fragment from "./palm.frag?raw";
 
@@ -7,8 +9,9 @@ const stride = 22;
 const maxPoints = 36000;
 const budgets = [12000, 22000, maxPoints];
 
-export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
+export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer, software = false) {
   if (data.byteLength !== stride * maxPoints) throw new Error("Invalid palm geometry");
+  if (software) return createCanvasRenderer(canvas, data);
   const gl = canvas.getContext("webgl2", {
     alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power",
   });
@@ -37,7 +40,10 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
     }
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const mark = sampleMark(maxPoints);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength + mark.byteLength, gl.STATIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    gl.bufferSubData(gl.ARRAY_BUFFER, data.byteLength, mark);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.SHORT, false, stride, 0);
     gl.enableVertexAttribArray(1);
@@ -49,7 +55,7 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer) {
     gl.enableVertexAttribArray(4);
     gl.vertexAttribPointer(4, 3, gl.BYTE, true, stride, 16);
     gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 3, gl.BYTE, false, stride, 19);
+    gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 0, data.byteLength);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(1, 1, 1, 1);

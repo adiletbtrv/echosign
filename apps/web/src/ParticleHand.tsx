@@ -19,15 +19,19 @@ export function ParticleHand() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof runParticles> | null>(null);
   const grip = useRef<Grip | null>(null);
+  const geometry = useRef<ArrayBuffer | null>(null);
+  const [software, setSoftware] = useState(false);
   const [ready, setReady] = useState(false);
   const [index, setIndex] = useState(-1);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const surface = canvas.current;
-    if (!surface || !window.WebGL2RenderingContext || !window.IntersectionObserver ||
+    if (!surface || !window.IntersectionObserver ||
         !window.ResizeObserver || !window.matchMedia) return;
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const playPreview = import.meta.env.DEV && import.meta.env.VITE_PREVIEW_MOTION === "on";
+    const reduced = () => preference.matches && !playPreview;
     const controller = new AbortController();
 
     function cancelGrip() {
@@ -47,24 +51,31 @@ export function ParticleHand() {
       stop();
       grip.current = null;
       setReady(false);
+      setIndex(-1);
+      // A canvas with a WebGL context cannot be reused for 2D rendering.
+      if (geometry.current && !software) setSoftware(true);
     }
     function motionChanged() {
-      scene.current?.pause(preference.matches);
+      scene.current?.pause(reduced());
     }
     async function start() {
       try {
-        const response = await fetch("/motion/count.bin", { signal: controller.signal });
-        if (!response.ok) throw new Error("Palm unavailable");
-        const data = await response.arrayBuffer();
+        if (!geometry.current) {
+          const response = await fetch("/motion/count.bin", { signal: controller.signal });
+          if (!response.ok) throw new Error("Palm unavailable");
+          const data = await response.arrayBuffer();
+          if (controller.signal.aborted) return;
+          geometry.current = data;
+        }
         if (!surface || controller.signal.aborted) return;
-        scene.current = runParticles(surface, data, preference.matches, (step, frozen) => {
+        scene.current = runParticles(surface, geometry.current, reduced(), (step, frozen) => {
           setIndex(step);
           setPaused(frozen);
-        });
+        }, software);
         window.addEventListener("blur", cancelGrip);
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
-        setPaused(preference.matches);
+        setPaused(reduced());
         setReady(true);
       } catch {
         if (!controller.signal.aborted) fallback();
@@ -72,7 +83,7 @@ export function ParticleHand() {
     }
     void start();
     return stop;
-  }, []);
+  }, [software]);
 
   function rotate(yaw: number, pitch: number) {
     scene.current?.rotate(limit(yaw, 1.1), limit(pitch, .68));
@@ -94,7 +105,7 @@ export function ParticleHand() {
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.hypot(dx, dy) > 5) start.moved = true;
-    if (start.moved) rotate(start.yaw - 3 * dx / start.width, start.pitch - 3 * dy / start.width);
+    if (start.moved) rotate(start.yaw - 3 * dx / start.width, start.pitch + 3 * dy / start.width);
   }
 
   function release(event: PointerEvent<HTMLButtonElement>) {
@@ -111,8 +122,8 @@ export function ParticleHand() {
     switch (event.key) {
       case "ArrowLeft": rotate(yaw + .22, pitch); break;
       case "ArrowRight": rotate(yaw - .22, pitch); break;
-      case "ArrowUp": rotate(yaw, pitch + .18); break;
-      case "ArrowDown": rotate(yaw, pitch - .18); break;
+      case "ArrowUp": rotate(yaw, pitch - .18); break;
+      case "ArrowDown": rotate(yaw, pitch + .18); break;
       case "Escape":
         grip.current = null;
         scene.current.reset();
@@ -134,7 +145,7 @@ export function ParticleHand() {
         if (event.detail === 0 && !grip.current) scene.current?.tap();
       }}>
       {!ready && <img src="/motion/flight.webp" alt="" width="814" height="846" />}
-      <canvas ref={canvas} aria-hidden="true" />
+      <canvas key={software ? "2d" : "webgl"} ref={canvas} aria-hidden="true" />
     </button>
     {ready && <figcaption id="hand-keys">
       <span className="sr-only">{poses[index] ?? "Свободный полет"}. Удерживайте для сборки, тяните для поворота. </span>
