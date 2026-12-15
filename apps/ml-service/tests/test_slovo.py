@@ -103,3 +103,11 @@ def test_two_hands_are_order_invariant():
     a[:, :, 1] = window_points(sample(-1).frames)[:, :, 0]
     a[:, :, 1, :, 0] += 0.2
     np.testing.assert_allclose(pose_features(a), pose_features(a[:, :, ::-1]))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_degenerate_hand_does_not_change_visible_hand_encoding(reverse):
+    clean = window_points(sample(1, reverse=reverse).frames)
+    with_degenerate = clean.copy()
+    with_degenerate[:, :, 0 if reverse else 1] = 0
+    np.testing.assert_array_equal(pose_features(clean), pose_features(with_degenerate))

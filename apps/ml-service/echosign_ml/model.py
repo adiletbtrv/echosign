@@ -61,8 +61,6 @@ def _encode_pose(
     points: NDArray[np.float32],
 ) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
     """Three temporal bins of finger directions, normalized shape and wrist position."""
-    order = np.argsort(points[..., 0, 0], axis=2, kind="stable")
-    points = np.take_along_axis(points, order[..., None, None], axis=2)
     wrist = points[..., 0, :]
     root = points - wrist[..., None, :]
     scale = np.linalg.norm(root, axis=-1).max(axis=-1)
@@ -75,6 +73,8 @@ def _encode_pose(
     )
     valid = np.isfinite(scale) & (scale >= 1e-5)
     values[~valid] = 0
+    order = np.argsort(np.where(valid, wrist[..., 0], np.inf), axis=2, kind="stable")
+    values = np.take_along_axis(values, order[..., None], axis=2)
     vectors = values.reshape(len(points), 3, 5, -1).mean(axis=2).reshape(len(points), -1)
     return vectors, valid.any(axis=2)
 
