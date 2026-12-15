@@ -247,10 +247,18 @@
 .guest .topbar { background: transparent; }
 .back-home { display: inline-flex; align-items: center; text-decoration: underline; margin-bottom: 1.25rem; }
 .guest .notice { border: 1px solid currentColor; }
-.guest .illustration { background: var(--ground); }
-.guest .illustration img { object-fit: contain; mix-blend-mode: multiply; mask-image: linear-gradient(black 70%, transparent); }
+.entry .particle-hand {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: clamp(22rem, 100svh - 10rem, 46rem);
+  justify-self: center;
+}
+@media (max-width: 54rem) {
+  .entry .particle-hand { width: min(100%, 23rem); height: auto; aspect-ratio: 1 / 1.12; }
+}
 .guest .login .primary { border-radius: 2rem; }
-.welcome[data-contrast="high"] .hand-surface :is(canvas, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
+[data-contrast="high"] .hand-surface :is(canvas, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
 .welcome[data-contrast="high"] .sample-scene { border-block: 2px solid; }
 .welcome[data-contrast="high"] .exchange, .welcome[data-contrast="high"] .lines p { border: 1px solid; }
 @media (prefers-reduced-motion: no-preference) {

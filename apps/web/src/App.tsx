@@ -6,6 +6,7 @@ import type { Locale, Sector, Session, SessionQr } from "./contracts";
 import { phrases, sectors } from "./phrases";
 import { useSpeech } from "./speech";
 import { Welcome, Wordmark, ContrastButton } from "./Welcome";
+import { ParticleHand } from "./ParticleHand";
 import { Reports } from "./Reports";
 import { serverNow } from "./server-clock";
 import { SessionStream } from "./stream";
@@ -180,7 +181,7 @@ function Login({ initialError }: { initialError: string }) {
         <svg aria-hidden="true" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
       </button>
     </form>
-    <div className="illustration"><img src="/motion/poster.webp" alt="" /></div>
+    <ParticleHand />
     </div>
   );
 }

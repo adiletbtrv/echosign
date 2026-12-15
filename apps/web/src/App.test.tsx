@@ -168,6 +168,7 @@ describe("Public introduction", () => {
     window.history.replaceState(null, "", "#login");
     render(<App />);
     expect(await screen.findByLabelText("Рабочая почта")).toHaveFocus();
+    expect(screen.getByRole("figure", { name: "Жесты из частиц" })).toBeVisible();
     const user = userEvent.setup();
     await user.click(screen.getByRole("link", { name: "Перейти к содержимому" }));
     expect(window.location.hash).toBe("#login");
@@ -274,6 +275,7 @@ describe("Operator console", () => {
     const user = await signIn();
     await user.click(screen.getByRole("button", { name: "Выйти" }));
     expect(await screen.findByLabelText("Рабочая почта")).toHaveFocus();
+    expect(screen.getByRole("figure", { name: "Жесты из частиц" })).toBeVisible();
     const logout = fetchMock.mock.calls.find(([url]) => url === "/v1/auth/logout");
     expect(new Headers(logout?.[1]?.headers).get("Authorization")).toBe(`Bearer ${"a".repeat(32)}`);
   });

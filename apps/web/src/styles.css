@@ -117,10 +117,6 @@ input:not([type="range"]):focus, textarea:focus, select:focus {
 .password input[type] { padding-right: 3.7rem; }
 .password button { position: absolute; bottom: .28rem; right: .28rem; color: var(--muted); width: 2.9rem; padding: 0; }
 .login .primary { margin-top: .5rem; font-size: 1.08rem; }
-.illustration { position: relative; height: clamp(32rem, 100dvh - 8.8rem, 55rem); border-radius: 2.1rem; overflow: hidden; background: var(--soft); }
-.illustration img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-[data-contrast="high"] .illustration { display: none; }
-[data-contrast="high"] .entry { grid-template-columns: 1fr; }
 .workspace-head, .section-head, .queue-actions { display: flex; justify-content: space-between; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .workspace-head { margin-bottom: 1.6rem; }
 nav { display: flex; gap: .15rem; background: var(--paper); border: 1px solid var(--line); border-radius: 1rem; padding: .23rem; }
@@ -165,7 +161,6 @@ td, th { padding: .85rem; border-bottom: 1px solid var(--line); }
 @media (max-width: 54rem) {
   .console { grid-template-columns: 1fr; }
   .entry { grid-template-columns: 1fr; }
-  .illustration { display: none; }
   .login { padding-block: clamp(1.6rem, 9vh, 5rem) 2rem; }
   .guest .topbar-inner { min-height: 5rem; }
 }
