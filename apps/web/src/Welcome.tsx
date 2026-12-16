@@ -6,7 +6,11 @@ import type { Locale, Sector } from "./contracts";
 export function Wordmark({ linked = true }: { linked?: boolean }) {
   const name = <>
     <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="4.4">
-      <path d="M4 20v5m8-13v19m8-26v30m8-25v19m8-13v5" />
+      <path d="M4 20v5" />
+      <path d="M12 12v19" />
+      <path d="M20 5v30" />
+      <path d="M28 10v19" />
+      <path d="M36 16v5" />
     </svg>
     EchoSign
   </>;
@@ -60,10 +64,10 @@ function Sample() {
           </div>
         </div>
         <div className="lines" aria-live="polite" aria-atomic="true">
-          <p><span>Посетитель</span>{question}</p>
-          <p data-alternate={reply[language === "ru" ? "ky" : "ru"]}>
+          <p key={question}><span>Посетитель</span>{question}</p>
+          <p key={sector} data-alternate={reply[language === "ru" ? "ky" : "ru"]}>
             <span>Оператор</span>
-            <strong lang={language}>{reply[language]}</strong>
+            <strong key={language} lang={language}>{reply[language]}</strong>
           </p>
         </div>
       </div>
