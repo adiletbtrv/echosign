@@ -68,7 +68,8 @@ export function ParticleHand() {
           geometry.current = data;
         }
         if (!surface || controller.signal.aborted) return;
-        const renderer = await prepareSurface(surface, geometry.current, software, controller.signal, fallback);
+        const renderer = await prepareSurface(surface, geometry.current, software, controller.signal, fallback,
+          () => setReady(true));
         if (controller.signal.aborted) {
           renderer.dispose();
           return;
@@ -81,7 +82,6 @@ export function ParticleHand() {
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
         setPaused(reduced());
-        setReady(true);
       } catch {
         if (!controller.signal.aborted) fallback();
       }

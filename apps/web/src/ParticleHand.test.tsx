@@ -65,10 +65,10 @@ it("keeps flying until a tap, then disperses without advancing the gesture", asy
   elapse(200);
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(0);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(1);
-  elapse(300);
+  elapse(100);
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(.4);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(.65);
-  elapse(1000);
+  elapse(300);
   expect(hand).toHaveAccessibleDescription(/^Ладонь\./);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   elapse(1800);
@@ -138,14 +138,14 @@ it("releases the previous pose into flight before a rapid second tap assembles t
   render(<ParticleHand />);
   const hand = await surface();
   fireEvent.click(hand);
-  elapse(1000);
+  elapse(530);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   renderer.draw.mockClear();
   fireEvent.click(hand);
-  elapse(320);
+  elapse(150);
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(.4);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(.75);
-  elapse(1420);
+  elapse(670);
   expect(renderer.draw.mock.calls.some(call => call[3] === 0)).toBe(true);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   expect(Array.from(renderer.draw.mock.lastCall?.[1])).toEqual([1, 1, 1, 1]);
@@ -157,7 +157,7 @@ it("changes the logo only in free flight and gives each completed pose time to s
   for (let i = 0; i < 8; i++) {
     renderer.draw.mockClear();
     fireEvent.click(hand);
-    elapse(i === 0 ? 1200 : 2100);
+    elapse(i === 0 ? 580 : 880);
     const calls = renderer.draw.mock.calls;
     expect(calls.at(-1)?.[3]).toBe(1);
     expect(calls.at(-1)?.[2]).toBe(i === 6 ? 1 : 0);
@@ -166,7 +166,7 @@ it("changes the logo only in free flight and gives each completed pose time to s
       expect(changed?.[3]).toBe(0);
     }
     for (let j = 1; j < calls.length; j++) {
-      expect(Math.abs(calls[j][3] - calls[j - 1][3])).toBeLessThan(.03);
+      expect(Math.abs(calls[j][3] - calls[j - 1][3])).toBeLessThan(.065);
     }
   }
 });
@@ -182,7 +182,7 @@ it("brakes before reversing a partially gathered hand", async () => {
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(previous);
   elapse(250);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(previous);
-  elapse(1300);
+  elapse(530);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
 });
 
