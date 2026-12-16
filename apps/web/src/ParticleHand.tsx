@@ -32,7 +32,8 @@ export function ParticleHand() {
     if (!surface || !window.IntersectionObserver ||
         !window.ResizeObserver || !window.matchMedia) return;
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const playPreview = import.meta.env.DEV && import.meta.env.VITE_PREVIEW_MOTION === "on";
+    const playPreview = new URLSearchParams(window.location.search).get("motion") === "full" ||
+      (import.meta.env.DEV && import.meta.env.VITE_PREVIEW_MOTION === "on");
     const reduced = () => preference.matches && !playPreview;
     const controller = new AbortController();
 
@@ -58,7 +59,7 @@ export function ParticleHand() {
       if (geometry.current && !software) setSoftware(true);
     }
     function motionChanged() {
-      scene.current?.pause(reduced());
+      scene.current?.setReduced(reduced());
     }
     async function start() {
       try {
@@ -81,7 +82,7 @@ export function ParticleHand() {
         window.addEventListener("blur", cancelGrip);
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
-        setPaused(reduced());
+        setPaused(false);
       } catch {
         if (!controller.signal.aborted) fallback();
       }
