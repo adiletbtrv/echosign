@@ -2,11 +2,11 @@ import type { createRenderer } from "./renderer";
 
 export const poses = ["Ладонь", "Один", "Два", "Три", "Четыре", "Пять", "Логотип EchoSign"] as const;
 const logoIndex = poses.length - 1;
-const tapSeconds = .95;
-const gatherSeconds = .84;
-const scatterSeconds = .64;
-const releaseSeconds = .94;
-const responseSeconds = .06;
+const tapSeconds = .48;
+const gatherSeconds = .45;
+const scatterSeconds = .25;
+const releaseSeconds = .34;
+const responseSeconds = .045;
 
 export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typeof createRenderer>, reduced: boolean,
   onChange: (index: number, paused: boolean) => void) {

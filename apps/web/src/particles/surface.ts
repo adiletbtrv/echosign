@@ -9,17 +9,31 @@ export type RenderRequest =
   | { type: "frame"; args: Frame };
 
 export function prepareSurface(canvas: HTMLCanvasElement, geometry: ArrayBuffer, software: boolean,
-  signal: AbortSignal, onLost: () => void): Promise<Renderer> {
+  signal: AbortSignal, onLost: () => void, onFirstFrame = () => {}): Promise<Renderer> {
   if (software || !canvas.transferControlToOffscreen || typeof Worker === "undefined") {
-    return Promise.resolve(createRenderer(canvas, geometry, software));
+    const renderer = createRenderer(canvas, geometry, software);
+    let painted = false;
+    return Promise.resolve({
+      ...renderer,
+      draw(...args: Frame) {
+        renderer.draw(...args);
+        if (!painted) {
+          painted = true;
+          onFirstFrame();
+        }
+      },
+    });
   }
 
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./render.worker.ts", import.meta.url), { type: "module" });
     const send = (message: RenderRequest, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
     let busy = false;
+    let painted = false;
     let pending: Frame | undefined;
+    const startup = window.setTimeout(onLost, 3500);
     function dispose() {
+      window.clearTimeout(startup);
       signal.removeEventListener("abort", abort);
       worker.terminate();
     }
@@ -51,12 +65,22 @@ export function prepareSurface(canvas: HTMLCanvasElement, geometry: ArrayBuffer,
           resize: (width, height) => send({ type: "resize", width, height, ratio: devicePixelRatio }),
         });
       } else {
+        if (!painted) {
+          painted = true;
+          window.clearTimeout(startup);
+          onFirstFrame();
+        }
         busy = false;
         if (pending) draw(...pending);
         pending = undefined;
       }
     };
-    const offscreen = canvas.transferControlToOffscreen();
-    send({ type: "init", canvas: offscreen, geometry }, [offscreen]);
+    try {
+      const offscreen = canvas.transferControlToOffscreen();
+      send({ type: "init", canvas: offscreen, geometry }, [offscreen]);
+    } catch (error) {
+      dispose();
+      reject(error);
+    }
   });
 }

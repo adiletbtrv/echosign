@@ -81,8 +81,10 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data
     width = w;
     height = h;
     const dpr = Math.min(pixelRatio, 2, (640 + level * 192) / Math.max(w, h, 1));
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
+    const pixelWidth = Math.max(1, Math.round(w * dpr));
+    const pixelHeight = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     const side = Math.min(canvas.width, canvas.height);
     gl.viewport((canvas.width - side) / 2, (canvas.height - side) / 2, side, side);
     gl.uniform1f(scale, side / 620 * Math.sqrt(maxPoints / budgets[level]));
