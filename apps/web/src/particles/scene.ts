@@ -23,7 +23,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   let mark = 0, scattering = false;
 
   function draw() {
-    const drift = 1 - mark;
+    const drift = reduced ? 0 : 1 - mark;
     renderer.draw(time, bends, mark, gather, yaw + drift * .11 * Math.sin(time * .72),
       pitch + drift * .04 * Math.cos(time));
   }
