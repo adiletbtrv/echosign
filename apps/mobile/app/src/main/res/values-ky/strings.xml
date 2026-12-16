@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EchoSign</string>
+
+    <!-- Navigation -->
+    <string name="nav_join">Туташуу</string>
+    <string name="nav_session">Маек</string>
+    <string name="nav_contribution">Жаңсоо жазуу</string>
+    <string name="nav_cards">Карточкалар</string>
+
+    <!-- Language -->
+    <string name="lang_ru">Русский</string>
+    <string name="lang_ky">Кыргызча</string>
+    <string name="lang_selector_label">Интерфейс жана жооп тили</string>
+
+    <!-- Join Screen -->
+    <string name="join_title">Тейлөө түйүнүнө туташуу</string>
+    <string name="join_subtitle">Оператордун экранындагы QR-кодду сканерлеңиз</string>
+    <string name="join_open_cards">Сессиясыз оффлайн-карточкалар</string>
+    <string name="join_scan_hint">Камераны QR-кодго багыттаңыз</string>
+    <string name="join_connecting">Сессияга туташууда…</string>
+    <string name="join_camera_denied_title">Камерага уруксат берилген жок</string>
+    <string name="join_camera_denied_desc">QR-кодду сканерлөө үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
+    <string name="join_camera_permanently_denied_desc">Камерага уруксат тутумда өчүрүлгөн. Тиркеменин жөндөөлөрүн ачып, камерага уруксат бериңиз.</string>
+    <string name="join_request_camera">Камерага уруксат берүү</string>
+    <string name="join_open_settings">Жөндөөлөрдү ачуу</string>
+    <string name="join_manual_code_label">Же туташуу кодун киргизиңиз (22 белги)</string>
+    <string name="join_manual_code_button">Код менен туташуу</string>
+    <string name="join_history_consent">Аяктаган билдирүүлөрдүн текстин 24 саатка сактоо (эки тараптын макулдугу менен)</string>
+    <string name="join_error_qr_invalid">QR-код туура эмес. Оператордон кодду жаңыртууну сураныңыз.</string>
+    <string name="join_error_qr_unavailable">QR-коддун мөөнөтү бүттү же колдонулган. Оператордон QR жаңыртууну сураныңыз.</string>
+    <string name="join_error_network">Сервер менен байланыш жок. Тармакты текшериңиз же оффлайн-карточкаларды ачыңыз.</string>
+    <string name="join_retry">Кайталоо</string>
+
+    <!-- Session / Dialogue Screen -->
+    <string name="session_title">Оператор менен маек</string>
+    <string name="session_status_connecting">Туташууда…</string>
+    <string name="session_status_connected">Байланыш орнотулду</string>
+    <string name="session_status_reconnecting">Байланыш калыбына келтирилүүдө…</string>
+    <string name="session_status_disconnected">Байланыш жок</string>
+    <string name="session_status_ended">Сессия аяктады</string>
+    <string name="session_gap_warning">Байланыш үзүлгөндө айрым сөздөр өтүп кетиши мүмкүн.</string>
+    <string name="session_camera_start">Камераны күйгүзүү</string>
+    <string name="session_camera_stop">Камераны токтотуу</string>
+    <string name="session_camera_active">Жаңсоолорду таануу иштеп жатат</string>
+    <string name="session_camera_paused">Камера токтотулду</string>
+    <string name="session_operator_label">Оператордун жообу</string>
+    <string name="session_visitor_label">Сиздин жаңсооңуз</string>
+    <string name="session_empty_dialogue">Маекти баштаңыз: жаңсоо көрсөтүңүз же оператордун жообун күтүңүз.</string>
+    <string name="session_uncertain_prompt">Жаңсоо так таанылган жок. Кайталаңыз же карточкаларды колдонуңуз.</string>
+    <string name="session_no_hands_hint">Кадрда колдор көрүнгөн жок.</string>
+    <string name="session_speak_button">Үн чыгаруу</string>
+    <string name="session_stop_speak_button">Үндү токтотуу</string>
+    <string name="session_tts_unavailable">Тандалган тил үчүн үн түзмөктө жеткиликсиз.</string>
+    <string name="session_new_connection">Жаңы туташуу</string>
+    <string name="session_go_cards">Карточкаларды ачуу</string>
+    <string name="session_go_contribution">Жаңсоо жазуу</string>
+    <string name="session_end_button">Аяктоо</string>
+    <string name="session_interim_badge">Жазылууда…</string>
+    <string name="session_fallback_badge">Түпнуска тили</string>
+    <string name="session_camera_rationale_desc">Жаңсоолорду таануу үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
+    <string name="session_error_dismiss">Жабуу</string>
+    <string name="session_ws_error_temporary">Таануу же которуу убактылуу жеткиликсиз. Карточкаларды колдонуңуз же кийинчерээк кайталаңыз.</string>
+    <string name="session_ws_error_generic">Сессия катасы кетти (%1$s). Аракетти кайталап көрүңүз.</string>
+    <string name="camera_unavailable_error">Камера же таануу убактылуу жеткиликсиз. Кол менен киргизүүнү же карточкаларды колдонуңуз.</string>
+
+    <!-- Contribution Screen -->
+    <string name="contrib_title">Жаңсоо үлгүсүн жазуу</string>
+    <string name="contrib_notice_title">Үлгүнү колдонуу</string>
+    <string name="contrib_notice_body">Кол чекиттеринин координаттары гана жазылат (видео жана аудио жок). Макулдукту дүмүрчөк аркылуу каалаган убакта кайтарып алсаңыз болот.</string>
+    <string name="contrib_consent_checkbox">Сөздүктү жакшыртуу үчүн бул жаңсоо үлгүсүн жөнөтүүгө макулмун (1-версия)</string>
+    <string name="contrib_sector_label">Тармак</string>
+    <string name="contrib_phrase_label">Жазуу үчүн сүйлөм</string>
+    <string name="contrib_start_record">Жазууну баштоо</string>
+    <string name="contrib_stop_record">Жазууну токтотуу</string>
+    <string name="contrib_recording_progress">Жазылууда: %1$d / 150 кадр</string>
+    <string name="contrib_preview_title">Жазуу жыйынтыгы</string>
+    <string name="contrib_preview_stats">Кадрлар: %1$d, кол менен: %2$d</string>
+    <string name="contrib_submit">Үлгүнү жөнөтүү</string>
+    <string name="contrib_discard">Долбоорду өчүрүү</string>
+    <string name="contrib_submitting">Жөнөтүлүүдө…</string>
+    <string name="contrib_success_title">Үлгү жөнөтүлдү</string>
+    <string name="contrib_receipt_info">Дүмүрчөк корголуп, ушул түзмөктө сакталат. Үлгүнү маек аяктагандан кийин да кайтарып ала аласыз.</string>
+    <string name="contrib_error_receipt_storage">Дүмүрчөктөр сактагычы жеткиликсиз. Колдонмону өчүрүп күйгүзгөндөн кийин кайра аракет кылыңыз.</string>
+    <string name="contrib_error_receipt_save">Дүмүрчөк колдонмо жабылганга чейин жеткиликтүү. Үлгүнү кайтарып алуу үчүн төмөнкү баскычты басыңыз.</string>
+    <string name="contrib_withdraw">Макулдукту кайтарып алуу</string>
+    <string name="contrib_withdrawn">Макулдук кайтарылды, үлгү өчүрүлдү.</string>
+    <string name="contrib_error_no_hands">Колдор табылган жок же кадрлар өтө аз (15–150 керек). Кайра жазыңыз.</string>
+    <string name="contrib_error_no_consent">Жазуу жана жөнөтүү үчүн ачык макулдук керек.</string>
+    <string name="contrib_error_session_required">Үлгүнү жөнөтүү үчүн алгач «Туташуу» бөлүмүнөн сессияга туташыңыз.</string>
+    <string name="contrib_error_network">Тармак катасы. Дубликат түзбөстөн кайра жөнөтсөңүз болот.</string>
+    <string name="contrib_camera_rationale_desc">Жаңсоо үлгүсүн жазуу үчүн камерага уруксат бериңиз же оффлайн-карточкаларды ачыңыз.</string>
+
+    <!-- Offline Cards Screen -->
+    <string name="cards_title">Оффлайн-карточкалар</string>
+    <string name="cards_offline_badge">Интернетсиз жеткиликтүү</string>
+    <string name="cards_refresh">Жаңыртуу</string>
+    <string name="cards_sector_all">Баары</string>
+    <string name="cards_sector_public_service">КТБ (ЦОН)</string>
+    <string name="cards_sector_healthcare">Оорукана</string>
+    <string name="cards_sector_banking">Банк</string>
+    <string name="cards_empty">Тандалган категория боюнча карточкалар табылган жок.</string>
+    <string name="cards_close_fullscreen">Чоң көрүнүштү жабуу</string>
+    <string name="cards_open_fullscreen">Чоңойтуп көрсөтүү</string>
+    <string name="cards_sync_error">Жаңыртуу мүмкүн болгон жок. Сакталган версия көрсөтүлүүдө.</string>
+</resources>

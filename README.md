@@ -2,11 +2,15 @@
 
 EchoSign - помощник для общения посетителя с оператором на стойке обслуживания в Кыргызстане. Android передает точки кистей для распознавания ограниченного словаря РЖЯ. В обратном направлении посетитель читает согласованный текст оператора на русском или кыргызском.
 
-Сейчас готовится инженерный фундамент. Цель на 21 декабря 2026 года - контролируемая демонстрация на тестовых данных.
+**[Приемка к 21 декабря](docs/RELEASE_CHECKLIST.md)** · [Консоль стенда](https://echosign-staging.vercel.app) · [Kanban](https://github.com/users/adiletbtrv/projects/5) · [Задачи MVP](https://github.com/adiletbtrv/echosign/milestone/1)
+
+**На 16 декабря** [API](https://echosign-api.vercel.app/health) на Vercel отвечает на [проверку готовности](https://echosign-api.vercel.app/ready). Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне [скачайте APK и SHA-256](https://github.com/adiletbtrv/echosign/actions/runs/49729159228/artifacts/16967372959) и откройте [инструкцию Android](apps/mobile/README.md).
+
+Цель на 21 декабря 2026 года - демонстрация MVP на тестовых данных. [Проверка жестов](https://echosign-gesture-check.vercel.app/) работает отдельно на пяти записях. Для живого перевода нужна [проверка на телефоне](docs/GESTURE_CHECK.md).
 
 | Каталог | Назначение |
 | --- | --- |
-| [Web](apps/web/README.md) | Консоль оператора, аналитика и проверка образцов |
+| [Web](apps/web/README.md) | Демонстрация, [вход оператора](https://echosign-staging.vercel.app/#login), аналитика и проверка образцов |
 | [API](apps/api/README.md) | Вход, QR-сессии, WebSocket и доступ к данным |
 | [ML](apps/ml-service/README.md) | Распознавание ограниченного словаря |
 | [Android](apps/mobile/README.md) | QR, камера, диалог и офлайн-карточки |

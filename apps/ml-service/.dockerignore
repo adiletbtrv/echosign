@@ -1,0 +1,5 @@
+*
+!pyproject.toml
+!echosign_ml/
+!echosign_ml/*.py
+echosign_ml/__pycache__/

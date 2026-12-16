@@ -4,4 +4,8 @@
 *.yml text eol=lf
 *.json text eol=lf
 *.sh text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.webp binary
 *.ps1 text eol=lf
