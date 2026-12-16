@@ -30,11 +30,7 @@ export function ParticleHand() {
   useEffect(() => {
     const surface = canvas.current;
     if (!surface || !window.IntersectionObserver ||
-        !window.ResizeObserver || !window.matchMedia) return;
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const playPreview = new URLSearchParams(window.location.search).get("motion") === "full" ||
-      (import.meta.env.DEV && import.meta.env.VITE_PREVIEW_MOTION === "on");
-    const reduced = () => preference.matches && !playPreview;
+        !window.ResizeObserver) return;
     const controller = new AbortController();
 
     function cancelGrip() {
@@ -47,7 +43,6 @@ export function ParticleHand() {
       controller.abort();
       scene.current?.dispose();
       scene.current = null;
-      preference.removeEventListener("change", motionChanged);
       surface?.removeEventListener("webglcontextlost", fallback);
     }
     function fallback() {
@@ -57,9 +52,6 @@ export function ParticleHand() {
       setIndex(-1);
       // A canvas with a WebGL context cannot be reused for 2D rendering.
       if (geometry.current && !software) setSoftware(true);
-    }
-    function motionChanged() {
-      scene.current?.setReduced(reduced());
     }
     async function start() {
       try {
@@ -75,12 +67,11 @@ export function ParticleHand() {
           renderer.dispose();
           return;
         }
-        scene.current = runParticles(surface, renderer, reduced(), (step, frozen) => {
+        scene.current = runParticles(surface, renderer, (step, frozen) => {
           setIndex(step);
           setPaused(frozen);
         });
         window.addEventListener("blur", cancelGrip);
-        preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
         setPaused(false);
       } catch {

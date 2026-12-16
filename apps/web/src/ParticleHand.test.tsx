@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
   vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => { frame = tick; return 1; });
   vi.stubGlobal("cancelAnimationFrame", () => { frame = undefined; });
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.stubGlobal("matchMedia", undefined);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new ArrayBuffer(22))));
   vi.mocked(createRenderer).mockReturnValue(renderer);
 });
@@ -118,13 +118,10 @@ it("gathers on pointer down, stays assembled while dragging and releases on canc
   expect(hand).toHaveAccessibleDescription(/^Один\./);
 });
 
-it("keeps a slower idle drift and switches poses directly with reduced motion", async () => {
-  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+it("allows direct pose selection while manually paused", async () => {
   render(<ParticleHand />);
   const hand = await surface();
-  elapse(500);
-  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(0);
-  expect(renderer.draw.mock.lastCall?.[0]).toBeLessThan(.1);
+  fireEvent.keyDown(hand, { code: "KeyP" });
   for (const label of ["Ладонь", "Один", "Два", "Три", "Четыре", "Пять", "Логотип EchoSign", "Ладонь", "Один"]) {
     fireEvent.click(hand);
     expect(hand).toHaveAccessibleDescription(new RegExp("^" + label));
@@ -133,9 +130,6 @@ it("keeps a slower idle drift and switches poses directly with reduced motion", 
   }
   fireEvent.keyDown(hand, { key: "ArrowRight" });
   expect(renderer.draw.mock.lastCall?.[4]).toBe(-.22);
-  elapse(550);
-  expect(renderer.draw.mock.lastCall?.[3]).toBe(0);
-  fireEvent.keyDown(hand, { code: "KeyP" });
   expect(frame).toBeUndefined();
   fireEvent.keyDown(hand, { key: "Escape" });
   expect(hand).toHaveAccessibleDescription(/^Свободный полет\./);
@@ -215,27 +209,16 @@ it("uses a fresh canvas with the same geometry if WebGL cannot start", async () 
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-it("allows local preview motion without changing the OS preference", async () => {
-  vi.stubEnv("VITE_PREVIEW_MOTION", "on");
-  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+it.each([false, true])("animates idle flight and gathering when reduced motion is %s", async (reduce) => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query.includes("reduced-motion") }));
   render(<ParticleHand />);
-  await surface();
+  const hand = await surface();
   elapse(500);
-  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(.3);
-});
-
-it("plays the complete transition on the presentation link even with reduced motion", async () => {
-  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  const original = location.href;
-  try {
-    history.replaceState(null, "", "/?motion=full#login");
-    render(<ParticleHand />);
-    const hand = await surface();
-    fireEvent.click(hand);
-    elapse(240);
-    expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(0);
-    expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(1);
-  } finally {
-    history.replaceState(null, "", original);
-  }
+  expect(renderer.draw.mock.lastCall?.[0]).toBeCloseTo(.37, 2);
+  fireEvent.click(hand);
+  elapse(240);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(.3);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(.6);
+  elapse(320);
+  expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
 });
