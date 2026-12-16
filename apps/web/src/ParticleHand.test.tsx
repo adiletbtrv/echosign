@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
   vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => { frame = tick; return 1; });
   vi.stubGlobal("cancelAnimationFrame", () => { frame = undefined; });
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.stubGlobal("matchMedia", undefined);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new ArrayBuffer(22))));
   vi.mocked(createRenderer).mockReturnValue(renderer);
 });

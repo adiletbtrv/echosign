@@ -30,7 +30,7 @@ export function ParticleHand() {
   useEffect(() => {
     const surface = canvas.current;
     if (!surface || !window.IntersectionObserver ||
-        !window.ResizeObserver || !window.matchMedia) return;
+        !window.ResizeObserver) return;
     const controller = new AbortController();
 
     function cancelGrip() {

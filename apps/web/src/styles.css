@@ -225,5 +225,7 @@ tbody tr:last-child > * { border: 0; }
   .phrase-list .button { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-shell:not(.welcome, .guest) * { transition: none !important; }
+  .app-shell:not(.welcome, .guest) {
+    &, & *, &::before, &::after, & *::before, & *::after { transition: none !important; }
+  }
 }
