@@ -1,15 +1,18 @@
-import { createRenderer } from "./renderer";
+import type { createRenderer } from "./renderer";
 
 export const poses = ["Ладонь", "Один", "Два", "Три", "Четыре", "Пять", "Логотип EchoSign"] as const;
 const logoIndex = poses.length - 1;
 const tapSeconds = .95;
+const gatherSeconds = .84;
+const scatterSeconds = .64;
+const releaseSeconds = .94;
+const responseSeconds = .06;
 
-export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduced: boolean,
-  onChange: (index: number, paused: boolean) => void, software = false) {
-  const renderer = createRenderer(canvas, data, software);
+export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typeof createRenderer>, reduced: boolean,
+  onChange: (index: number, paused: boolean) => void) {
   let visible = false, paused = reduced;
   let index = 0, nextIndex = 0;
-  let gather = 0, held = false, preview = 0;
+  let gather = 0, speed = 0, held = false, preview = 0;
   let yaw = 0, pitch = 0;
   let targetYaw = 0, targetPitch = 0;
   let time = 0;
@@ -83,20 +86,20 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
       samples = slowFrames = 0;
     }
     const dt = Math.min(.05, interval / 1000);
-    time += dt;
-    if (preview > 0) {
+    time += dt * .74;
+    // A tap promises time in the completed pose, even after an interrupted transition.
+    if (preview > 0 && gather === 1 && !scattering) {
       preview = Math.max(0, preview - dt);
       if (!preview) notify();
     }
-    if (scattering) {
-      gather = Math.max(0, gather - dt / .135);
-      if (!gather) setTarget();
-    } else if (held || preview > 0) {
-      gather = Math.min(1, gather + dt / .315);
-    } else {
-      gather = Math.max(0, gather - dt / .58);
-    }
-    const follow = 1 - Math.exp(-16 * dt);
+    // Integrate exponential velocity easing so a new press brakes before reversing.
+    const target = scattering ? -1 / scatterSeconds
+      : held || preview > 0 ? 1 / gatherSeconds : -1 / releaseSeconds;
+    const change = (target - speed) * (1 - Math.exp(-dt / responseSeconds));
+    gather = Math.max(0, Math.min(1, gather + target * dt - change * responseSeconds));
+    speed = gather === 0 || gather === 1 ? 0 : speed + change;
+    if (scattering && gather === 0) setTarget();
+    const follow = 1 - Math.exp(-11 * dt);
     yaw += (targetYaw - yaw) * follow;
     pitch += (targetPitch - pitch) * follow;
     draw();
@@ -126,6 +129,7 @@ export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduc
     pause(value: boolean) {
       paused = value;
       if (paused) {
+        speed = 0;
         gather = held || preview > 0 ? 1 : 0;
         setTarget();
         draw();

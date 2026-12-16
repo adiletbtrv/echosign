@@ -54,8 +54,8 @@ void main() {
   form += flutter * (.003 + dust * mix(.086, .028, logo) + wrist * wrist * .18);
   vec3 n = orient(mix(normal, curledNormal, bend));
   // Small groups arrive together, with a few loose grains trailing behind.
-  float delay = .24 * seed.z + .1 * dust + .07 * (form.y + 1.);
-  float t = clamp((gather - delay) / .51, 0., 1.);
+  float delay = .16 * seed.z + .07 * dust + .05 * (form.y + 1.);
+  float t = clamp((gather - delay) / .66, 0., 1.);
   float pull = t * t * (3. - 2. * t);
   float mixAmount = seed.w > .97 ? 0. : pull;
   vec3 p = mix(path, orient(form), mixAmount);

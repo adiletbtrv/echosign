@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { authVersionKey } from "./auth-version";
 import { apiOrigin } from "./api-origin";
 import { serverNow, syncClock } from "./server-clock";
 import {
@@ -14,7 +15,6 @@ import {
 } from "./contracts";
 
 const authLock = "echosign:auth-cookie";
-const authVersionKey = "echosign:auth-version";
 const refreshMarginMs = 5_000;
 
 const errorText: Record<ErrorCode, string> = {

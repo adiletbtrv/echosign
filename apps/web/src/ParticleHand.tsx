@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
+import { prepareSurface } from "./particles/surface";
+import { loadGeometry } from "./particles/geometry";
 import { poses, runParticles } from "./particles/scene";
 
 type Grip = {
@@ -61,17 +63,20 @@ export function ParticleHand() {
     async function start() {
       try {
         if (!geometry.current) {
-          const response = await fetch("/motion/count.bin", { signal: controller.signal });
-          if (!response.ok) throw new Error("Palm unavailable");
-          const data = await response.arrayBuffer();
+          const data = await loadGeometry(controller.signal);
           if (controller.signal.aborted) return;
           geometry.current = data;
         }
         if (!surface || controller.signal.aborted) return;
-        scene.current = runParticles(surface, geometry.current, reduced(), (step, frozen) => {
+        const renderer = await prepareSurface(surface, geometry.current, software, controller.signal, fallback);
+        if (controller.signal.aborted) {
+          renderer.dispose();
+          return;
+        }
+        scene.current = runParticles(surface, renderer, reduced(), (step, frozen) => {
           setIndex(step);
           setPaused(frozen);
-        }, software);
+        });
         window.addEventListener("blur", cancelGrip);
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
@@ -144,7 +149,10 @@ export function ParticleHand() {
         // Keyboard and assistive clicks have no preceding pointer release.
         if (event.detail === 0 && !grip.current) scene.current?.tap();
       }}>
-      {!ready && <img src="/motion/flight.webp" alt="" width="814" height="846" />}
+      {!ready && <picture>
+        <source media="(max-width: 760px)" srcSet="/motion/mobile-flight.webp" />
+        <img src="/motion/flight.webp" alt="" width="814" height="846" />
+      </picture>}
       <canvas key={software ? "2d" : "webgl"} ref={canvas} aria-hidden="true" />
     </button>
     {ready && <figcaption id="hand-keys">
