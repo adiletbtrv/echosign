@@ -41,7 +41,7 @@
 ## 3. Консоль в Vercel
 
 1. Привяжите проект Vite к согласованной версии исходников, выберите `/apps/web` как корневой каталог и Node.js 24. Задайте `VITE_API_ORIGIN` равным `https://echosign-api.vercel.app` перед сборкой.
-2. Откройте URL стенда из браузера с доступом Атая. Добавьте именно этот origin в `AUTH_ALLOWED_ORIGINS` проекта API. При смене URL повторите проверку входа и WSS. [Настройка Vite в Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+2. Откройте URL стенда из браузера с доступом Атая. Форма оператора доступна по `/#login`. В `AUTH_ALLOWED_ORIGINS` проекта API укажите origin консоли без пути и фрагмента. При смене URL повторите проверку входа и WSS. [Настройка Vite в Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 
 ## 4. Проверка перед передачей в QA
 
