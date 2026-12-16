@@ -161,13 +161,14 @@ describe("Public introduction", () => {
     await user.click(screen.getByRole("button", { name: "Банк" }));
     await user.click(screen.getByRole("button", { name: "Русский" }));
     expect(screen.getByText("Покажите паспорт.")).toBeVisible();
-    expect(fetchMock.mock.calls.every(([url]) => url === "/v1/auth/refresh")).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("allows a bookmarked staff entrance and a return to the public page", async () => {
     window.history.replaceState(null, "", "#login");
     render(<App />);
     expect(await screen.findByLabelText("Рабочая почта")).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("figure", { name: "Жесты из частиц" })).toBeVisible();
     const user = userEvent.setup();
     await user.click(screen.getByRole("link", { name: "Перейти к содержимому" }));
@@ -221,6 +222,7 @@ describe("Operator console", () => {
       id: sessionId, sector: "public_service", phraseId: "ps_passport_ready",
       status: "pending", version: 1, reviewReason: null, createdAt: stamp(0), expiresAt: stamp(60000),
     };
+    localStorage.setItem("echosign:auth-version", crypto.randomUUID());
     const fallback = fetchMock.getMockImplementation()!;
     let submitted = false;
     fetchMock.mockImplementation(async (resource, init) => {
@@ -282,6 +284,7 @@ describe("Operator console", () => {
 
   it("restores an existing login from the refresh cookie", async () => {
     authRestored = true;
+    localStorage.setItem("echosign:auth-version", crypto.randomUUID());
     render(<App />);
     expect(await screen.findByRole("button", { name: "Создать QR-сессию" })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith("/v1/auth/refresh", expect.objectContaining({ method: "POST", credentials: "same-origin" }));

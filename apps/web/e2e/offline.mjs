@@ -14,6 +14,7 @@ test("offline launch never shows a cached console or personal data", { timeout: 
   const context = await browser.newContext();
   const page = await context.newPage();
   const id = "11111111-1111-4111-8111-111111111111";
+  await page.addInitScript(() => window.localStorage.setItem("echosign:auth-version", "previous-login"));
   await page.route("**/v1/auth/refresh", (route) => route.fulfill({ json: {
     accessToken: "a".repeat(32), expiresAt: new Date(Date.now() + 300000).toISOString(),
     user: { id, tenantId: id, role: "operator" },
