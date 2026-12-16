@@ -59,12 +59,16 @@ it("keeps flying until a tap, then disperses without advancing the gesture", asy
   expect(screen.getAllByRole("button")).toHaveLength(1);
   elapse(18000);
   expect(renderer.draw.mock.calls.every(call => call[3] === 0)).toBe(true);
-  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(17);
+  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(12);
+  expect(renderer.draw.mock.lastCall?.[0]).toBeLessThan(15);
   fireEvent.click(hand);
   elapse(200);
   expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(0);
   expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(1);
-  elapse(500);
+  elapse(300);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(.4);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(.65);
+  elapse(1000);
   expect(hand).toHaveAccessibleDescription(/^Ладонь\./);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   elapse(1800);
@@ -94,7 +98,7 @@ it("gathers on pointer down, stays assembled while dragging and releases on canc
     fireEvent(hand, event);
   };
   pointer("pointerdown", 100);
-  elapse(600);
+  elapse(1000);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   pointer("pointermove", 245);
   elapse(4800);
@@ -134,14 +138,52 @@ it("releases the previous pose into flight before a rapid second tap assembles t
   render(<ParticleHand />);
   const hand = await surface();
   fireEvent.click(hand);
-  elapse(360);
+  elapse(1000);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   renderer.draw.mockClear();
   fireEvent.click(hand);
-  elapse(500);
+  elapse(320);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(.4);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(.75);
+  elapse(1420);
   expect(renderer.draw.mock.calls.some(call => call[3] === 0)).toBe(true);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   expect(Array.from(renderer.draw.mock.lastCall?.[1])).toEqual([1, 1, 1, 1]);
+});
+
+it("changes the logo only in free flight and gives each completed pose time to settle", async () => {
+  render(<ParticleHand />);
+  const hand = await surface();
+  for (let i = 0; i < 8; i++) {
+    renderer.draw.mockClear();
+    fireEvent.click(hand);
+    elapse(i === 0 ? 1200 : 2100);
+    const calls = renderer.draw.mock.calls;
+    expect(calls.at(-1)?.[3]).toBe(1);
+    expect(calls.at(-1)?.[2]).toBe(i === 6 ? 1 : 0);
+    if (i >= 6) {
+      const changed = calls.find(call => call[2] !== calls[0][2]);
+      expect(changed?.[3]).toBe(0);
+    }
+    for (let j = 1; j < calls.length; j++) {
+      expect(Math.abs(calls[j][3] - calls[j - 1][3])).toBeLessThan(.03);
+    }
+  }
+});
+
+it("brakes before reversing a partially gathered hand", async () => {
+  render(<ParticleHand />);
+  const hand = await surface();
+  fireEvent.click(hand);
+  elapse(400);
+  const previous = renderer.draw.mock.lastCall?.[3];
+  fireEvent.click(hand);
+  elapse(16);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeGreaterThan(previous);
+  elapse(250);
+  expect(renderer.draw.mock.lastCall?.[3]).toBeLessThan(previous);
+  elapse(1300);
+  expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
 });
 
 it("uses a fresh canvas with the same geometry if WebGL cannot start", async () => {
@@ -161,5 +203,5 @@ it("allows local preview motion without changing the OS preference", async () =>
   render(<ParticleHand />);
   await surface();
   elapse(500);
-  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(.4);
+  expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(.3);
 });

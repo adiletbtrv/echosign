@@ -59,13 +59,15 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
         const v = width * Math.sin(a) * ct - .42 * Math.sin(2 * a + time * .29 + p.strand * 1.9) * st;
         let x = cr * u - sr * v + .055 * Math.sin(.74 * time + a);
         let y = sr * u + cr * v + .04 * Math.cos(.6 * time);
-        const pull = p.dust > .97 ? 0 : smooth((gather - .24 * p.depth - .07 * (p.y + 1) - .08 * p.dust) / .56);
+        const bend = bends[p.digit];
+        const formY = logo ? p.my : p.y + p.dy * bend;
+        const delay = .16 * p.depth + .07 * smooth((p.dust - .83) / .14) + .05 * (formY + 1);
+        const pull = p.dust > .97 ? 0 : smooth((gather - delay) / .66);
         if (pull > 0) {
-          const bend = bends[p.digit];
           const spread = logo ? .003 + p.spread * .12 : p.spread;
           const swirl = p.phase + time * (.84 + p.depth * .61);
           const hx = (p.x + p.dx * bend) * (1 - logo) + p.mx * logo + spread * Math.cos(swirl);
-          const hy = (p.y + p.dy * bend) * (1 - logo) + p.my * logo + spread * Math.sin(swirl);
+          const hy = formY + spread * Math.sin(swirl);
           const hz = (p.z + p.dz * bend) * (1 - logo) + p.mz * logo;
           const rx = ca * hx - sa * hz, ry = cb * hy - sb * (sa * hx + ca * hz);
           const arc = 4 * pull * (1 - pull) * (.25 + .12 * p.strand);
