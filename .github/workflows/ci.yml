@@ -234,7 +234,9 @@ jobs:
               }
               END { exit !(failed && failed == network) }
             ' "$log"; then
-              reason="Robolectric could not download Android dependencies"
+              # Use a separate Maven Central endpoint for the test JVM on retry.
+              export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2"
+              reason="Robolectric download failed, switching to the Google mirror of Maven Central"
             else
               echo "::error::Android checks failed without a known dependency download error."
               exit 1
