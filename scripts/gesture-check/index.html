@@ -3,70 +3,163 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>EchoSign - проверка жестов</title>
+<link rel="icon" href="/echosign-icon.svg">
+<title>Проверка жестов - EchoSign</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f1;color:#162f30;font:17px/1.52 system-ui,sans-serif}
-main{width:min(100%,640px);margin:auto;padding:26px clamp(18px,5vw,34px) 52px}
-header,li,.row{display:flex;gap:14px;align-items:center;justify-content:space-between}
-header{font-size:21px;font-weight:720;letter-spacing:-.8px;margin-bottom:38px}
-.brand{display:flex;gap:9px;align-items:center}svg{background:#075947;color:#dcff97;border-radius:12px}
-.tag{border:1px solid #b2c6bc;padding:6px 10px;border-radius:100px;font-size:13px;letter-spacing:0}
-h1{font-size:clamp(34px,8vw,49px);line-height:1.08;letter-spacing:-.045em;margin:0 0 15px}
-p{margin:0 0 20px;color:#415a56}button{cursor:pointer;border:0;display:flex;justify-content:space-between;align-items:center;background:#075947;color:white;border-radius:15px;padding:16px 20px;width:100%;font:inherit;font-weight:650}
-button:disabled{opacity:.7}button span{color:#deffa5;font-size:23px;line-height:1}a:focus-visible,button:focus-visible{outline:4px solid #bd631c;outline-offset:4px}
-section{border-radius:20px;padding:20px;background:white;border:1px solid #dce5df;margin:21px 0}
-h2{margin:0;font-size:20px;letter-spacing:-.5px}ul{list-style:none;margin:10px 0 0;padding:0}
-li{padding:14px 0;border-top:1px solid #e3e9e4}li:last-child{padding-bottom:0}
-small,.fine{font-size:14px;line-height:1.5;color:#435d57;display:block}.pass{color:#08634e}.fail{color:#983623}
-#msg{margin:12px 0 0;font-weight:650}.row{margin:16px 0;align-items:flex-start}.row div{flex:1}
-strong{font-size:26px;letter-spacing:-1px;display:block;font-variant-numeric:tabular-nums}
-a{color:#075947;text-underline-offset:4px}footer{font-size:15px}footer a{display:inline-block;padding:10px 8px 10px 0}
+@font-face{font-family:Onest;src:url(/fonts/onest-latin.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Onest;src:url(/fonts/onest-cyrillic.woff2);font-weight:100 900;font-display:swap;unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Onest;src:url(/fonts/onest-cyrillic-ext.woff2);font-weight:100 900;font-display:swap;unicode-range:U+0460-048F,U+0492-04AF,U+04B2-052F}
+@font-face{font-family:SerifAccent;src:url(/fonts/source-serif-cyrillic-italic.woff2);font-style:italic;font-display:swap}
+*{box-sizing:border-box}
+body{--ink:#101932;--brand:#123cba;--muted:#38455f;--rule:#c9d1df;margin:0;color:var(--ink);background:#fafaf7;font:1rem/1.5 Onest,"Segoe UI",sans-serif}
+.wrap{width:min(87%,84rem);margin:auto}
+header,footer,.brand,button,li{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+header{min-height:clamp(5.5rem,7.5vw,7.75rem);border-bottom:1px solid var(--rule)}
+a{color:var(--brand);text-underline-offset:.25em}
+header a{text-decoration:none;color:inherit}
+a:hover{text-decoration:underline}
+.brand{font-size:clamp(1.4rem,2.1vw,2rem);font-weight:680;letter-spacing:-.04em;gap:.55rem}
+.brand svg{width:1.34em;color:var(--brand)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8%;align-items:center;padding-block:clamp(3rem,6vw,7rem)}
+h1,h2,p,ol{margin:0}
+h1{font-size:clamp(3.6rem,7vw,7.4rem);font-weight:520;letter-spacing:-.055em;line-height:.98}
+em{display:block;font:italic 1.05em/1 SerifAccent,Georgia,serif;color:var(--brand);letter-spacing:-.035em}
+p,small,footer{color:var(--muted)}
+.intro p{max-width:23em;margin:1.6rem 0 1.8rem;font-size:clamp(1.05rem,1.35vw,1.35rem)}
+button{background:var(--brand);color:white;border:0;border-radius:3rem;padding:1rem 1.6rem;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:#0a2b8e}
+button:disabled{cursor:progress}
+button svg{width:1.35em;transition:translate .2s}
+button:hover svg{translate:.2em}
+:focus-visible{outline:3px solid var(--brand);outline-offset:5px}
+h2,#msg{font-size:clamp(1.3rem,2vw,2rem);font-weight:550;line-height:1.18;letter-spacing:-.035em}
+ol{counter-reset:recording;list-style:none;padding:0;margin-top:1.25rem;border-bottom:1px solid var(--rule)}
+li{padding:1rem 0;border-top:1px solid var(--rule);font-size:clamp(1.1rem,1.6vw,1.45rem);font-weight:520;line-height:1.3}
+li::before{counter-increment:recording;content:counter(recording,decimal-leading-zero);font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--brand)}
+li div{flex:1}
+small,b{display:block;font-size:.9rem;font-weight:450}
+b{color:var(--muted)}
+.pass{color:var(--brand)}
+.fail{color:#a22d22}
+.info{background:#e8eef8}
+.info .grid{padding-block:3rem;align-items:start}
+.info p{margin-top:1rem;max-width:29em}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem}
+strong{display:block;font-size:clamp(1.65rem,3vw,3rem);font-weight:520;letter-spacing:-.05em;margin-bottom:.4rem}
+footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
+@keyframes wave{from{transform:scaleY(.25)}65%{transform:scaleY(1.12)}}
+@keyframes reveal{from{opacity:.3;translate:0 .35rem}}
+.brand path{transform-origin:center;transform-box:fill-box;animation:wave .42s ease-out backwards;animation-delay:var(--delay)}
+.busy path{animation-iteration-count:infinite;animation-direction:alternate}
+.done li{animation:reveal .3s ease-out backwards;animation-delay:var(--delay)}
+@media(max-width:52rem){
+ .wrap{width:90%}.grid{grid-template-columns:1fr;gap:2.4rem;padding-block:2.4rem}
+ h1{font-size:clamp(3.2rem,13vw,5.5rem)}.intro p{margin-block:1.2rem}
+ header{min-height:4.5rem;font-size:.9rem}li{gap:.7rem;padding:.8rem 0}
+ .info .grid{gap:1.25rem;padding-block:2rem}footer{gap:.75rem}
+}
+@media(max-width:30rem){
+ button{width:100%;padding:1rem;gap:.35rem;font-size:.93rem}
+ .stats{gap:.75rem}strong{font-size:1.45rem}small,b{font-size:.82rem}
+}
 </style>
+<header class="wrap">
+  <a class="brand" href="https://echosign-staging.vercel.app/">
+    <svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4.4">
+      <path d="M4 20v5"/><path style="--delay:45ms" d="M12 12v19"/><path style="--delay:90ms" d="M20 5v30"/><path style="--delay:135ms" d="M28 10v19"/><path style="--delay:180ms" d="M36 16v5"/>
+    </svg>EchoSign
+  </a>
+  <a href="https://echosign-staging.vercel.app/">На главную <span aria-hidden="true">↗</span></a>
+</header>
 <main>
-<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 44 44" width="42" height="42"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3.6" d="M10 20v5m6-12v18m6-22v26m6-19v12m6-9v6"/></svg>EchoSign</div><span class="tag">Тестовый стенд</span></header>
-<h1>Проверка жестов</h1>
-<p>Запустите распознавание пяти записанных примеров. Камера и микрофон не нужны. Проверка работает отдельно от приложения Android.</p>
-<button id="run">Проверить распознавание <span aria-hidden="true">→</span></button>
-<div role="status" id="msg"></div>
-<section id="results" hidden><h2>Ответы сервиса</h2><ul id="rows"></ul></section>
-<section><h2>Как часто сервис ошибается</h2>
-<div class="row"><div><strong>8 из 23</strong><small>знакомых жестов распознаны верно</small></div><div><strong>17 из 4 753</strong><small>чужих жестов получили неверный перевод</small></div></div>
-<div class="fine">На тесте с 53 исполнителями сервис выдал 25 переводов. Верными оказались 8. Пять примеров выше специально подобраны для проверки работы сервиса. По ним нельзя судить о точности.</div></section>
-<footer>Данные <a href="https://github.com/hukenovs/slovo">Slovo, А. Капитанов и соавторы</a> · <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf">Условия использования</a>
-<small>slovo-isolated-4-v1 · 14 декабря 2026</small></footer>
+  <div class="wrap grid">
+    <div class="intro">
+      <h1>Проверка <em>жестов</em></h1>
+      <p>Сервис обработает пять записей и сравнит ответы с ожидаемыми. Камера и микрофон не нужны.</p>
+      <button id="run">Проверить распознавание
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <section aria-label="Проверка записей">
+      <div role="status" id="msg">Ожидаемые ответы</div>
+      <ol id="rows">
+        <li><div>Неизвестный жест<small>Отказ от перевода</small></div></li>
+        <li><div>Три<small lang="ky">Үч</small></div></li>
+        <li><div>Сколько?<small lang="ky">Канча?</small></div></li>
+        <li><div>Закрыть<small lang="ky">Жабуу</small></div></li>
+        <li><div>Руки вне кадра<small>Без перевода</small></div></li>
+      </ol>
+    </section>
+  </div>
+  <section class="info">
+    <div class="wrap grid">
+      <div><h2>Как часто сервис ошибается?</h2>
+        <p>Пять примеров показывают, как работает сервис. Точность проверяли отдельно на 4 776 записях от 53 человек.</p>
+      </div>
+      <div class="stats">
+        <div><strong>8 из 23</strong><small>знакомых жестов распознаны верно</small></div>
+        <div><strong>17 из 4 753</strong><small>незнакомых жестов получили ошибочный перевод</small></div>
+      </div>
+    </div>
+  </section>
 </main>
+<footer class="wrap">
+  <div>Данные <a href="https://github.com/hukenovs/slovo">Slovo, А. Капитанов и соавторы</a></div>
+  <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf">Условия использования</a>
+  <span>slovo-isolated-4-v1 · 14 декабря 2026</span>
+</footer>
 <script>
-const run=document.querySelector('#run'),msg=document.querySelector('#msg'),rows=document.querySelector('#rows'),panel=document.querySelector('#results')
-run.onclick=async()=>{
- run.disabled=true
- rows.replaceChildren()
- panel.hidden=true
- msg.className=''
- msg.textContent='Сервер обрабатывает примеры…'
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000)
- try{
-  const r=await fetch('/api/check',{cache:'no-store',signal:controller.signal})
-  if(!r.ok) throw Error()
-  const data=await r.json()
-  if(data.version!=='slovo-isolated-4-v1'||data.results.length!==5) throw Error()
-  let count=0
-  for(const item of data.results){
-   const li=document.createElement('li'),label=document.createElement('div'),detail=document.createElement('small'),status=document.createElement('b')
-   label.textContent=item.translations?.ru??(item.status==='uncertain'?'Неизвестный жест':'Руки вне кадра')
-   detail.textContent=item.translations?.ky??(item.status==='uncertain'?'Недостаточно уверенности':'Перевода нет')
-   if(item.translations) detail.lang='ky'
-   status.className=item.ok?'pass':'fail'
-   status.textContent=item.ok?'Пройдено':'Ошибка'
-   if(item.ok) count++
-   label.append(detail)
-   li.append(label,status)
-   rows.append(li)
+const run = document.querySelector('#run')
+const msg = document.querySelector('#msg')
+const rows = document.querySelector('#rows')
+const expected = rows.cloneNode(true)
+
+run.onclick = async () => {
+  run.disabled = true
+  document.body.classList.add('busy')
+  rows.classList.remove('done')
+  rows.replaceChildren(...expected.cloneNode(true).children)
+  msg.className = ''
+  msg.textContent = 'Проверяем пять записей…'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30000)
+  try {
+    const response = await fetch('/api/check', {cache:'no-store', signal:controller.signal})
+    if (!response.ok) throw Error()
+    const data = await response.json()
+    if (data.version !== 'slovo-isolated-4-v1' || !Array.isArray(data.results) || data.results.length !== 5) throw Error()
+    let count = 0
+    const results = data.results.map((item, index) => {
+      if (typeof item.ok !== 'boolean' || !['translated','uncertain','no_hands'].includes(item.status)) throw Error()
+      const translated = item.status === 'translated'
+      if (translated && (typeof item.translations?.ru !== 'string' || typeof item.translations?.ky !== 'string')) throw Error()
+      const li = document.createElement('li')
+      const label = document.createElement('div')
+      const detail = document.createElement('small')
+      const status = document.createElement('b')
+      label.textContent = translated ? item.translations.ru : item.status === 'uncertain' ? 'Неизвестный жест' : 'Руки вне кадра'
+      detail.textContent = translated ? item.translations.ky : item.status === 'uncertain' ? 'Отказ от перевода' : 'Без перевода'
+      if (translated) detail.lang = 'ky'
+      status.className = item.ok ? 'pass' : 'fail'
+      status.textContent = item.ok ? 'Совпало' : 'Ошибка'
+      if (item.ok) count++
+      label.append(detail)
+      li.append(label, status)
+      li.style.setProperty('--delay', index * 60 + 'ms')
+      return li
+    })
+    rows.replaceChildren(...results)
+    rows.classList.add('done')
+    msg.textContent = 'Совпало ' + count + ' из 5'
+    msg.className = count === 5 ? 'pass' : 'fail'
+  } catch {
+    msg.textContent = 'Не удалось получить ответы. Повторите проверку.'
+    msg.className = 'fail'
+  } finally {
+    clearTimeout(timer)
+    run.disabled = false
+    document.body.classList.remove('busy')
   }
-  msg.textContent='Совпало с ожиданием '+count+' из 5'
-  msg.className=count===5?'pass':'fail'
-  panel.hidden=false
- }catch{msg.textContent='Сервер не ответил. Повторите проверку.';msg.className='fail'}
- finally{clearTimeout(timer);run.disabled=false}
 }
 </script>
 </html>

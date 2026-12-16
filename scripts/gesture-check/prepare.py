@@ -75,6 +75,9 @@ def prepare(source: Path, target: str) -> Path:
         (root / "api").mkdir()
         shutil.copyfile(source / "replay.json", root / "private/replay.json")
         shutil.copyfile(HERE / "index.html", root / "public/index.html")
+        assets = SERVICE.parent / "web" / "public"
+        shutil.copyfile(assets / "echosign-icon.svg", root / "public/echosign-icon.svg")
+        shutil.copytree(assets / "fonts", root / "public/fonts")
         shutil.copyfile(HERE / "check.py", root / "api/check.py")
         config = {
             "framework": None,
