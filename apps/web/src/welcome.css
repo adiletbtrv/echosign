@@ -152,6 +152,10 @@
 .hand-surface:not(:focus-visible) + figcaption {
   clip-path: inset(50%);
 }
+.welcome .editorial {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 28rem;
+}
 .sample-scene {
   background: var(--paper);
   color: var(--ink);

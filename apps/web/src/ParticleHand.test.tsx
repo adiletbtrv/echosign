@@ -186,6 +186,17 @@ it("brakes before reversing a partially gathered hand", async () => {
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
 });
 
+it("requests the smaller point budget on narrow screens", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 760px)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  render(<ParticleHand />);
+  await surface();
+  expect(fetch).toHaveBeenCalledWith("/motion/count.bin", expect.objectContaining({
+    headers: { Range: "bytes=0-483999" },
+  }));
+});
+
 it("uses a fresh canvas with the same geometry if WebGL cannot start", async () => {
   vi.mocked(createRenderer).mockImplementationOnce(() => { throw new Error("No WebGL"); });
   render(<ParticleHand />);

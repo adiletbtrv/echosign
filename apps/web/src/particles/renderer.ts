@@ -1,16 +1,17 @@
 import { sampleMark } from "./mark";
+import { maxPoints, mobilePoints, stride } from "./geometry";
 import { createCanvasRenderer } from "./canvas";
 import vertex from "./palm.vert?raw";
 import fragment from "./palm.frag?raw";
 
 // Open XYZ (1/256 mm) and normal, digit index, curled XYZ and normal,
 // then the midpoint offset (2/3 mm) that bends each particle's trajectory.
-const stride = 22;
-const maxPoints = 36000;
-const budgets = [12000, 22000, maxPoints];
+const budgets = [12000, mobilePoints, maxPoints];
 
 export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data: ArrayBuffer, software = false) {
-  if (data.byteLength !== stride * maxPoints) throw new Error("Invalid palm geometry");
+  // Hosts without byte ranges return the full file, which remains valid.
+  const count = data.byteLength / stride;
+  if (count !== mobilePoints && count !== maxPoints) throw new Error("Invalid palm geometry");
   if (software && "clientWidth" in canvas) return createCanvasRenderer(canvas, data);
   const gl = canvas.getContext("webgl2", {
     alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power",
@@ -40,7 +41,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data
     }
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    const mark = sampleMark(maxPoints);
+    const mark = sampleMark(count);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength + mark.byteLength, gl.STATIC_DRAW);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
     gl.bufferSubData(gl.ARRAY_BUFFER, data.byteLength, mark);
@@ -70,7 +71,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data
   const logo = gl.getUniformLocation(program, "logo");
   const rotation = gl.getUniformLocation(program, "rotation");
   const scale = gl.getUniformLocation(program, "scale");
-  let level = budgets.length - 1;
+  let level = budgets.indexOf(count);
   let width = 0;
   let height = 0;
 
