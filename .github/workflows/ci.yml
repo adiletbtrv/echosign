@@ -148,11 +148,11 @@ jobs:
           AUTH_CROSS_SITE_REFRESH_COOKIE: ${{ matrix.cross_site_cookie }}
         run: node scripts/local.mjs --smoke
       - if: matrix.name == 'direct'
-        name: Check installed Web fallback
+        name: Check Web layout and offline launch
         working-directory: apps/web
         run: |
           npm run build
-          node --test e2e/offline.mjs
+          node --test --test-concurrency=1 e2e/layout.mjs e2e/offline.mjs
 
   ml-ci:
     runs-on: ubuntu-24.04
@@ -220,11 +220,31 @@ jobs:
           ECHOSIGN_API_BASE_URL: https://echosign-api.vercel.app/
         run: |
           log="$RUNNER_TEMP/android-build.log"
-          if ! bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug 2>&1 | tee "$log"; then
-            grep -Fq "Received status code 429" "$log" || exit 1
-            echo "Dependency repository rate limit reached. Retrying once in 60 seconds."
+          gradle=(bash ./gradlew --no-daemon --console=plain lintDebug testDebugUnitTest assembleDebug)
+          if ! "${gradle[@]}" 2>&1 | tee "$log"; then
+            if grep -Fq "Received status code 429" "$log"; then
+              reason="Gradle dependency repository returned HTTP 429"
+            # Retry test failures only when every failed test hit the Robolectric download error.
+            elif awk '
+              / > .* FAILED$/ { failed++; fetching = 0; in_test = 1; next }
+              /^$/ { in_test = 0 }
+              in_test && /java\.lang\.AssertionError at MavenArtifactFetcher\.java:/ { fetching = 1 }
+              in_test && fetching && /Caused by: java\.io\.IOException at HttpURLConnection\.java:/ {
+                network++; in_test = 0
+              }
+              END { exit !(failed && failed == network) }
+            ' "$log"; then
+              reason="Robolectric could not download Android dependencies"
+            else
+              echo "::error::Android checks failed without a known dependency download error."
+              exit 1
+            fi
+            echo "::warning::$reason. Retrying once in 60 seconds."
             sleep 60
-            bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+            if ! "${gradle[@]}"; then
+              echo "::error::Android checks failed on retry."
+              exit 1
+            fi
           fi
           cd app/build/outputs/apk/debug
           python3 - <<'PY'
