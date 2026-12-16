@@ -267,11 +267,51 @@
 [data-contrast="high"] .hand-surface :is(canvas, img) { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
 .welcome[data-contrast="high"] .sample-scene { border-block: 2px solid; }
 .welcome[data-contrast="high"] .exchange, .welcome[data-contrast="high"] .lines p { border: 1px solid; }
-@media (prefers-reduced-motion: no-preference) {
-  .hero-actions svg { transition: translate .22s ease-out; }
-  .try-link:hover svg { translate: .18rem 0; }
-  .explain-link:hover svg { translate: 0 .2rem; }
+/* Echo the five bars in the mark once as the page opens. */
+@keyframes signal {
+  from { transform: scaleY(.24); }
+  55% { transform: scaleY(1.12); }
 }
+:is(.welcome, .guest) .wordmark path {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: signal 420ms cubic-bezier(.22,.65,.28,1) backwards;
+}
+.wordmark path:nth-child(2) { animation-delay: 45ms; }
+.wordmark path:nth-child(3) { animation-delay: 90ms; }
+.wordmark path:nth-child(4) { animation-delay: 135ms; }
+.wordmark path:nth-child(5) { animation-delay: 180ms; }
+@keyframes write-accent {
+  from { clip-path: inset(-20% 105% -25% -10%); translate: -.08em 0; }
+  to { clip-path: inset(-20% -12% -25% -10%); translate: 0; }
+}
+.opening h1 span {
+  display: inline-block;
+  animation: write-accent 560ms cubic-bezier(.25,.72,.22,1) both;
+}
+@keyframes settle {
+  from { translate: 0 .5rem; opacity: .64; }
+}
+.login h1, .opening h1 { animation: settle 350ms cubic-bezier(.16,1,.3,1); }
+.login .muted, .opening .hero-actions { animation: settle 320ms 60ms cubic-bezier(.16,1,.3,1) backwards; }
+@keyframes speak {
+  from { transform: scale(.94); opacity: .55; }
+}
+.lines p {
+  transform-origin: left bottom;
+  animation: speak 250ms cubic-bezier(.16,1,.3,1);
+}
+.lines p:last-child { transform-origin: right bottom; animation-delay: 85ms; animation-fill-mode: backwards; }
+.lines strong { animation: settle 220ms ease-out; }
+.editorial details[open] p { animation: settle 220ms ease-out; }
+.editorial summary::after { transition: background-size 180ms ease-out; }
+.hero-actions svg, .staff-link svg, .login .primary svg, .back-home::before {
+  transition: translate 210ms cubic-bezier(.16,1,.3,1);
+}
+.try-link:is(:hover, :focus-visible) svg, .login .primary:is(:hover, :focus-visible) svg { translate: .24rem 0; }
+.staff-link:is(:hover, :focus-visible) svg { translate: .14rem -.14rem; }
+.explain-link:is(:hover, :focus-visible) svg { translate: 0 .2rem; }
+.back-home:is(:hover, :focus-visible)::before { translate: -.22rem 0; }
 @media (max-width: 64rem) {
   .folio { width: 90%; }
   .mast-actions { gap: .6rem; }

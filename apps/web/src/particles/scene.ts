@@ -8,7 +8,7 @@ const scatterSeconds = .25;
 const releaseSeconds = .34;
 const responseSeconds = .045;
 
-export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typeof createRenderer>, reduced: boolean,
+export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typeof createRenderer>,
   onChange: (index: number, paused: boolean) => void) {
   let visible = false, paused = false;
   let index = 0, nextIndex = 0;
@@ -23,7 +23,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   let mark = 0, scattering = false;
 
   function draw() {
-    const drift = reduced ? 0 : 1 - mark;
+    const drift = 1 - mark;
     renderer.draw(time, bends, mark, gather, yaw + drift * .11 * Math.sin(time * .72),
       pitch + drift * .04 * Math.cos(time));
   }
@@ -44,10 +44,10 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
     held = true;
     preview = 0;
     index = nextIndex;
-    scattering = gather > 0 && !paused && !reduced;
+    scattering = gather > 0 && !paused;
     if (!scattering) setTarget();
     targetYaw = targetPitch = 0;
-    if (paused || reduced) {
+    if (paused) {
       gather = 1;
       yaw = pitch = 0;
       draw();
@@ -60,7 +60,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
     held = false;
     if (kind !== "cancel") nextIndex = (index + 1) % poses.length;
     preview = kind === "tap" ? tapSeconds : 0;
-    if ((paused || reduced) && !preview) {
+    if (paused && !preview) {
       gather = 0;
       draw();
     }
@@ -70,7 +70,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   function reset() {
     held = false;
     preview = nextIndex = 0;
-    if (paused || reduced) {
+    if (paused) {
       gather = 0;
       draw();
     }
@@ -86,19 +86,11 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
       samples = slowFrames = 0;
     }
     const dt = Math.min(.05, interval / 1000);
-    if (!reduced || gather === 0) time += dt * (reduced ? .16 : .74);
+    time += dt * .74;
     // A tap promises time in the completed pose, even after an interrupted transition.
     if (preview > 0 && gather === 1 && !scattering) {
       preview = Math.max(0, preview - dt);
       if (!preview) notify();
-    }
-    if (reduced) {
-      if (!held && !preview) {
-        gather = 0;
-        draw();
-      }
-      frame = requestAnimationFrame(tick);
-      return;
     }
     // Integrate exponential velocity easing so a new press brakes before reversing.
     const target = scattering ? -1 / scatterSeconds
@@ -134,15 +126,6 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   document.addEventListener("visibilitychange", update);
 
   return {
-    setReduced(value: boolean) {
-      reduced = value;
-      if (reduced) {
-        speed = 0;
-        gather = held || preview > 0 ? 1 : 0;
-        setTarget();
-        draw();
-      }
-    },
     pause(value: boolean) {
       paused = value;
       if (paused) {
@@ -169,7 +152,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
       if (!held) preview = tapSeconds;
       targetYaw = x;
       targetPitch = y;
-      if (paused || reduced) {
+      if (paused) {
         yaw = x;
         pitch = y;
         draw();
