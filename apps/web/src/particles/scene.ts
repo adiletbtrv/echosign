@@ -1,4 +1,4 @@
-import { createRenderer } from "./renderer";
+import type { createRenderer } from "./renderer";
 
 export const poses = ["Ладонь", "Один", "Два", "Три", "Четыре", "Пять", "Логотип EchoSign"] as const;
 const logoIndex = poses.length - 1;
@@ -8,9 +8,8 @@ const scatterSeconds = .64;
 const releaseSeconds = .94;
 const responseSeconds = .06;
 
-export function runParticles(canvas: HTMLCanvasElement, data: ArrayBuffer, reduced: boolean,
-  onChange: (index: number, paused: boolean) => void, software = false) {
-  const renderer = createRenderer(canvas, data, software);
+export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typeof createRenderer>, reduced: boolean,
+  onChange: (index: number, paused: boolean) => void) {
   let visible = false, paused = reduced;
   let index = 0, nextIndex = 0;
   let gather = 0, speed = 0, held = false, preview = 0;

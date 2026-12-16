@@ -9,9 +9,9 @@ const stride = 22;
 const maxPoints = 36000;
 const budgets = [12000, 22000, maxPoints];
 
-export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer, software = false) {
+export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data: ArrayBuffer, software = false) {
   if (data.byteLength !== stride * maxPoints) throw new Error("Invalid palm geometry");
-  if (software) return createCanvasRenderer(canvas, data);
+  if (software && "clientWidth" in canvas) return createCanvasRenderer(canvas, data);
   const gl = canvas.getContext("webgl2", {
     alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power",
   });
@@ -74,10 +74,12 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer, sof
   let width = 0;
   let height = 0;
 
-  const resize = (w: number, h: number) => {
+  let pixelRatio = 1;
+  const resize = (w: number, h: number, ratio = window.devicePixelRatio) => {
+    pixelRatio = ratio;
     width = w;
     height = h;
-    const dpr = Math.min(window.devicePixelRatio, 2, (640 + level * 192) / Math.max(w, h, 1));
+    const dpr = Math.min(pixelRatio, 2, (640 + level * 192) / Math.max(w, h, 1));
     canvas.width = Math.max(1, Math.round(w * dpr));
     canvas.height = Math.max(1, Math.round(h * dpr));
     const side = Math.min(canvas.width, canvas.height);
@@ -90,7 +92,7 @@ export function createRenderer(canvas: HTMLCanvasElement, data: ArrayBuffer, sof
     lowerLoad() {
       if (level > 0) {
         level--;
-        resize(width, height);
+        resize(width, height, pixelRatio);
       }
     },
     draw(seconds: number, bends: Float32Array, mark: number, amount: number, yaw: number, pitch: number) {

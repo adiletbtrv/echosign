@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
+import { prepareSurface } from "./particles/surface";
 import { poses, runParticles } from "./particles/scene";
 
 type Grip = {
@@ -68,10 +69,15 @@ export function ParticleHand() {
           geometry.current = data;
         }
         if (!surface || controller.signal.aborted) return;
-        scene.current = runParticles(surface, geometry.current, reduced(), (step, frozen) => {
+        const renderer = await prepareSurface(surface, geometry.current, software, controller.signal, fallback);
+        if (controller.signal.aborted) {
+          renderer.dispose();
+          return;
+        }
+        scene.current = runParticles(surface, renderer, reduced(), (step, frozen) => {
           setIndex(step);
           setPaused(frozen);
-        }, software);
+        });
         window.addEventListener("blur", cancelGrip);
         preference.addEventListener("change", motionChanged);
         surface.addEventListener("webglcontextlost", fallback);
