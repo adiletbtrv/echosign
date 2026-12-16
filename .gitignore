@@ -31,3 +31,6 @@ build/
 *.apk
 *.aab
 .idea/
+
+# Local handoff notes
+/HANDOFF.md

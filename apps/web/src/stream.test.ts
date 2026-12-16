@@ -208,3 +208,69 @@ it("checks the REST session after a failed upgrade and stops reconnecting for a 
   expect(onStatus).toHaveBeenLastCalledWith("stopped");
   expect(issueTicket).toHaveBeenCalledOnce();
 });
+
+it("stops after a failed upgrade when the REST session check cannot restore authentication", async () => {
+  const session = activeSession();
+  const issueTicket = vi.fn().mockResolvedValue({ ticket: "first", expiresAt: session.expiresAt });
+  const onStatus = vi.fn();
+  const onNotice = vi.fn();
+  const stream = new SessionStream(session, {
+    issueTicket,
+    readSession: vi.fn().mockRejectedValue({ status: 401 }),
+    onSession: vi.fn(),
+    onStatus,
+    onMessage: vi.fn(),
+    onNotice,
+  });
+  stream.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const [socket] = TestSocket.connections;
+  if (!socket) throw new Error("Expected initial socket");
+  socket.close(1006);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(issueTicket).toHaveBeenCalledOnce();
+  expect(onStatus).toHaveBeenLastCalledWith("stopped");
+  expect(onNotice).toHaveBeenLastCalledWith("Не удалось восстановить вход. Войдите снова.");
+});
+
+it("keeps the reconnect notice and clears the recognition fallback on a new live translation", async () => {
+  const session = activeSession();
+  const onNotice = vi.fn();
+  const onRecognitionNotice = vi.fn();
+  const stream = new SessionStream(session, {
+    issueTicket: vi.fn().mockResolvedValue({ ticket: "first", expiresAt: session.expiresAt }),
+    readSession: vi.fn().mockResolvedValue(session),
+    onSession: vi.fn(),
+    onStatus: vi.fn(),
+    onMessage: vi.fn(),
+    onNotice,
+    onRecognitionNotice,
+  });
+  const translation = {
+    windowId: crypto.randomUUID(), seq: 1, status: "translated", locale: "ru", text: "Здравствуйте",
+    glosses: ["hello"], confidence: 0.9, reason: null, modelVersion: "test",
+  };
+  stream.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const [socket] = TestSocket.connections;
+  if (!socket) throw new Error("Expected initial socket");
+  beginReplay(socket, session, "gap");
+  socket.receive(session, "error", {
+    code: "TEMPORARY_UNAVAILABLE", message: "Model unavailable", eventId: null, retryable: false,
+  });
+  expect(onRecognitionNotice).toHaveBeenLastCalledWith("Распознавание недоступно. Продолжите общение вручную.");
+  const replayed = socket.receive(session, "translation.result", translation);
+  expect(onRecognitionNotice).toHaveBeenCalledOnce();
+  socket.receive(session, "session.state", { session });
+  socket.receive(session, "translation.result", {
+    ...translation, seq: 2, status: "uncertain", text: null, reason: "low_confidence",
+  });
+  expect(onRecognitionNotice).toHaveBeenLastCalledWith("Жест не распознан. Попросите клиента повторить.");
+  socket.receive(session, "translation.result", translation, replayed);
+  expect(onRecognitionNotice).toHaveBeenCalledTimes(2);
+  socket.receive(session, "translation.result", { ...translation, seq: 3 });
+  expect(onRecognitionNotice).toHaveBeenLastCalledWith("");
+  expect(onNotice).toHaveBeenCalledOnce();
+  expect(onNotice).toHaveBeenCalledWith("Связь восстановлена. Часть сообщений могла не сохраниться.");
+  stream.stop();
+});
