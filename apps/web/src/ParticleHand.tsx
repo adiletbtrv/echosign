@@ -92,7 +92,7 @@ export function ParticleHand() {
     scene.current.begin();
     grip.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
-      moved: false, width: event.currentTarget.clientWidth, ...scene.current.rotation(),
+      moved: false, width: Math.max(1, event.currentTarget.clientWidth), ...scene.current.rotation(),
     };
   }
 
@@ -102,7 +102,9 @@ export function ParticleHand() {
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.hypot(dx, dy) > 5) start.moved = true;
-    if (start.moved) rotate(start.yaw - 3 * dx / start.width, start.pitch + 3 * dy / start.width);
+    if (!start.moved) return;
+    const x = dx / start.width, y = dy / start.width;
+    scene.current?.drag(limit(start.yaw - 3 * x, 1.1), limit(start.pitch + 3 * y, .68), x, y);
   }
 
   function release(event: PointerEvent<HTMLButtonElement>) {
@@ -151,7 +153,7 @@ export function ParticleHand() {
       <canvas key={software ? "2d" : "webgl"} ref={canvas} aria-hidden="true" />
     </button>
     {ready && <figcaption id="hand-keys">
-      <span className="sr-only">{poses[index] ?? "Свободный полет"}. Удерживайте для сборки, тяните для поворота. </span>
+      <span className="sr-only">{poses[index] ?? "Свободный полет"}. Удерживайте для сборки, тяните для перемещения и поворота. </span>
       Стрелки - поворот. P - {paused ? "продолжить" : "пауза"}. Esc - сброс.
     </figcaption>}
   </figure>;
