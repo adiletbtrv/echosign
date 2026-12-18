@@ -61,3 +61,38 @@ test("the particle canvas keeps navigation and sign-in controls reachable", { ti
   const retry = await submit.boundingBox();
   assert.ok(retry && retry.y + retry.height <= 568);
 });
+
+test("a one-finger drag keeps the pose under touch on both mobile surfaces", { timeout: 60000 }, async (t) => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0, open: false } });
+  t.after(() => server.close());
+  const address = server.httpServer.address();
+  assert.ok(address && typeof address !== "string");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+  await page.route("**/v1/auth/refresh", (route) => route.fulfill({ status: 401 }));
+  const client = await page.context().newCDPSession(page);
+  for (const route of ["/", "/#login"]) {
+    await page.goto("http://127.0.0.1:" + address.port + route);
+    const hand = page.getByRole("button", { name: "Собрать частицы" });
+    await hand.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await hand.scrollIntoViewIfNeeded();
+    const box = await hand.boundingBox();
+    assert.ok(box);
+    const y = await page.evaluate(() => document.documentElement.scrollTop);
+    const touch = (type, dx, dy) => client.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [
+        { x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy },
+      ],
+    });
+    await touch("touchStart", 0, 0);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", 5 * i, -10 * i);
+    assert.match(await hand.getAttribute("aria-describedby"), /hand-keys/);
+    assert.match(await page.locator("#hand-keys").textContent(), /^Ладонь/);
+    await touch("touchEnd");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollTop), y);
+    await hand.tap();
+    assert.match(await page.locator("#hand-keys").textContent(), /^Один/);
+  }
+});
