@@ -6,6 +6,7 @@ from time import perf_counter
 
 from echosign_ml.contracts import InferenceRequest
 from echosign_ml.model import Recognizer
+from echosign_ml.replay import matches
 from fastapi import FastAPI, Response
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,19 +27,10 @@ def check(response: Response):
         start = perf_counter()
         result = model.predict(request)
         elapsed = round((perf_counter() - start) * 1000, 2)
-        ok = result.status == expected["status"]
-        if expected["status"] == "translated":
-            ok = (
-                ok
-                and result.glosses == [expected["gloss"]]
-                and result.text == expected["ru"]
-                and result.translations is not None
-                and result.translations.ky == expected["ky"]
-            )
         results.append(
             {
                 "status": result.status,
-                "ok": ok,
+                "ok": matches(result, expected),
                 "translations": result.translations,
                 "ms": elapsed,
             }

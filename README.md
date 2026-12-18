@@ -6,7 +6,7 @@ EchoSign - помощник для общения посетителя с опе
 
 **На 16 декабря** [API](https://echosign-api.vercel.app/health) на Vercel отвечает на [проверку готовности](https://echosign-api.vercel.app/ready). Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне [скачайте APK и SHA-256](https://github.com/adiletbtrv/echosign/actions/runs/49769479809/artifacts/16984607530) и откройте [инструкцию Android](apps/mobile/README.md).
 
-Цель на 21 декабря 2026 года - демонстрация MVP на тестовых данных. [Проверка жестов](https://echosign-gesture-check.vercel.app/) работает отдельно на пяти записях. Для живого перевода нужна [проверка на телефоне](docs/GESTURE_CHECK.md).
+Цель на 21 декабря 2026 года - демонстрация MVP на тестовых данных. [Проверка жестов](https://echosign-gesture-check.vercel.app/) работает отдельно на пяти записях и одном пустом окне. Для живого перевода нужна [проверка на телефоне](docs/GESTURE_CHECK.md).
 
 | Каталог | Назначение |
 | --- | --- |

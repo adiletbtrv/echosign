@@ -75,30 +75,26 @@ footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
   <div class="wrap grid">
     <div class="intro">
       <h1>Проверка <em>жестов</em></h1>
-      <p>Сервис обработает пять записей и сравнит ответы с ожидаемыми. Камера и микрофон не нужны.</p>
+      <p>Сервис обработает примеры ниже и сравнит ответы с ожидаемыми. Камера и микрофон не нужны.</p>
       <button id="run">Проверить распознавание
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
       </button>
     </div>
     <section aria-label="Проверка записей">
       <div role="status" id="msg">Ожидаемые ответы</div>
-      <ol id="rows">
-        <li><div>Неизвестный жест<small>Отказ от перевода</small></div></li>
-        <li><div>Три<small lang="ky">Үч</small></div></li>
-        <li><div>Сколько?<small lang="ky">Канча?</small></div></li>
-        <li><div>Закрыть<small lang="ky">Жабуу</small></div></li>
-        <li><div>Руки вне кадра<small>Без перевода</small></div></li>
+      <ol id="rows" data-version="$version">
+        $rows
       </ol>
     </section>
   </div>
   <section class="info">
     <div class="wrap grid">
       <div><h2>Как часто сервис ошибается?</h2>
-        <p>Пять примеров показывают, как работает сервис. Точность проверяли отдельно на 4&nbsp;776 записях от 53 человек.</p>
+        <p>Примеры показывают, как работает сервис. Точность проверяли на $clips записях от $signers человек.</p>
       </div>
       <div class="stats">
-        <div><strong>8 из 23</strong><small>знакомых жестов распознаны верно</small></div>
-        <div><strong>17 из 4&nbsp;753</strong><small>незнакомых жестов получили ошибочный перевод</small></div>
+        <div><strong>$correct из $known</strong><small>знакомых жестов распознаны верно</small></div>
+        <div><strong>$false_accepts из $unknown</strong><small>незнакомых жестов получили ошибочный перевод</small></div>
       </div>
     </div>
   </section>
@@ -106,13 +102,14 @@ footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
 <footer class="wrap">
   <div>Данные <a href="https://github.com/hukenovs/slovo">Slovo, А. Капитанов и соавторы</a></div>
   <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf">Условия использования</a>
-  <span>slovo-isolated-4-v1 · 14 декабря 2026</span>
+  <span>$version</span>
 </footer>
 <script>
 const run = document.querySelector('#run')
 const msg = document.querySelector('#msg')
 const rows = document.querySelector('#rows')
 const expected = rows.cloneNode(true)
+const total = expected.children.length
 
 run.onclick = async () => {
   run.disabled = true
@@ -120,14 +117,14 @@ run.onclick = async () => {
   rows.classList.remove('done')
   rows.replaceChildren(...expected.cloneNode(true).children)
   msg.className = ''
-  msg.textContent = 'Проверяем пять записей…'
+  msg.textContent = 'Проверяем записи…'
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30000)
   try {
     const response = await fetch('/api/check', {cache:'no-store', signal:controller.signal})
     if (!response.ok) throw Error()
     const data = await response.json()
-    if (data.version !== 'slovo-isolated-4-v1' || !Array.isArray(data.results) || data.results.length !== 5) throw Error()
+    if (data.version !== expected.dataset.version || !Array.isArray(data.results) || data.results.length !== total) throw Error()
     let count = 0
     const results = data.results.map((item, index) => {
       if (typeof item.ok !== 'boolean' || !['translated','uncertain','no_hands'].includes(item.status)) throw Error()
@@ -150,8 +147,8 @@ run.onclick = async () => {
     })
     rows.replaceChildren(...results)
     rows.classList.add('done')
-    msg.textContent = 'Совпало ' + count + ' из 5'
-    msg.className = count === 5 ? 'pass' : 'fail'
+    msg.textContent = 'Совпало ' + count + ' из ' + total
+    msg.className = count === total ? 'pass' : 'fail'
   } catch {
     msg.textContent = 'Не удалось получить ответы. Повторите проверку.'
     msg.className = 'fail'
