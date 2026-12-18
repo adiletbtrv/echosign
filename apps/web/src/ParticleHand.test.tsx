@@ -50,13 +50,13 @@ it("keeps only the static poster without visibility tracking", () => {
   const { container } = render(<ParticleHand />);
   expect(container.querySelector("img")).toHaveAttribute("src", "/motion/flight.webp");
   expect(screen.getByRole("button")).toBeDisabled();
+  expect(screen.getByRole("button")).not.toHaveAttribute("aria-describedby");
   expect(fetch).not.toHaveBeenCalled();
 });
 
 it("keeps flying until a tap, then disperses without advancing the gesture", async () => {
   const view = render(<ParticleHand />);
   const hand = await surface();
-  expect(screen.getAllByRole("button")).toHaveLength(1);
   elapse(18000);
   expect(renderer.draw.mock.calls.every(call => call[3] === 0)).toBe(true);
   expect(renderer.draw.mock.lastCall?.[0]).toBeGreaterThan(12);
@@ -85,6 +85,20 @@ it("keeps flying until a tap, then disperses without advancing the gesture", asy
   view.unmount();
   expect(renderer.dispose).toHaveBeenCalledOnce();
   expect(frame).toBeUndefined();
+});
+
+it("pauses and resumes animation through the visible control", async () => {
+  render(<ParticleHand />);
+  const pause = await screen.findByRole("button", { name: "Пауза анимации" });
+  elapse(1000);
+  fireEvent.click(pause);
+  const count = renderer.draw.mock.calls.length;
+  elapse(1000);
+  expect(renderer.draw).toHaveBeenCalledTimes(count);
+  fireEvent.click(screen.getByRole("button", { name: "Продолжить анимацию" }));
+  elapse(1000);
+  expect(renderer.draw.mock.calls.length).toBeGreaterThan(count);
+  expect(pause).toHaveAccessibleName("Пауза анимации");
 });
 
 it("gathers on pointer down, stays assembled while dragging and releases on cancel", async () => {
