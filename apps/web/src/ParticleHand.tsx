@@ -133,8 +133,11 @@ export function ParticleHand() {
   }
 
   return <figure className="particle-hand" aria-label="Жесты из частиц">
+    {ready && <button type="button" className="button hand-pause" onClick={() => scene.current?.pause(!paused)}>
+      {paused ? "Продолжить анимацию" : "Пауза анимации"}
+    </button>}
     <button type="button" className="hand-surface" disabled={!ready}
-      aria-label={ready ? "Собрать частицы" : "Поток частиц"} aria-describedby="hand-keys"
+      aria-label={ready ? "Собрать частицы" : "Поток частиц"} aria-describedby={ready ? "hand-keys" : undefined}
       onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release}
       onLostPointerCapture={release} onKeyDown={key}
       onClick={event => {

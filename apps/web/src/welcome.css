@@ -61,7 +61,6 @@
   justify-content: center;
   font-weight: 570;
   border-radius: 3rem;
-  transition: background-color .18s, color .18s;
 }
 .staff-link {
   min-height: 3rem;
@@ -140,9 +139,22 @@
   pointer-events: none;
 }
 .hand-surface:disabled canvas { opacity: 0; }
+.hand-pause {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: .5rem;
+  inset-block-end: .5rem;
+  min-height: 2.75rem;
+  padding: .4rem .85rem;
+  background: var(--paper);
+  border: 1px solid var(--field);
+  color: var(--ink);
+  font-size: .85rem;
+}
+.hand-pause:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .particle-hand figcaption {
   position: absolute;
-  bottom: 1%;
+  bottom: 3.75rem;
   width: 100%;
   text-align: center;
   color: var(--muted);
@@ -152,7 +164,7 @@
 .hand-surface:not(:focus-visible) + figcaption {
   clip-path: inset(50%);
 }
-.hand-surface:focus-visible { outline: none; }
+.hand-surface:focus-visible { outline-offset: -5px; }
 .hand-surface:focus-visible + figcaption {
   width: fit-content;
   max-width: 100%;
@@ -339,7 +351,7 @@
   .hero-actions { margin-top: 1.4rem; gap: 1.2rem; max-width: 100%; }
   .try-link { min-height: 3.15rem; padding: .9rem 1.25rem; gap: .45rem; }
   .particle-hand { position: relative; width: min(100%, 30rem); height: auto; right: auto; margin: 1rem auto 0; aspect-ratio: 1 / 1.08; }
-  .particle-hand figcaption { bottom: 0; font-size: .8rem; }
+  .particle-hand figcaption { font-size: .8rem; }
   .scene-grid, .editorial { grid-template-columns: minmax(0, 1fr); gap: 2.2rem; }
   .sample-scene { padding-block: 3.25rem; }
   .editorial li { padding-left: 3.3rem; }

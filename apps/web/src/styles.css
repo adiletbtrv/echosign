@@ -69,7 +69,6 @@ h2 { font-size: 1.3rem; line-height: 1.28; letter-spacing: -.025em; }
   padding: .65rem 1.1rem;
   border: 1px solid transparent;
   line-height: 1.35;
-  transition: background .16s, color .16s, border-color .16s;
 }
 .button svg { flex: none; }
 .header-button { font-size: .94rem; color: var(--ink); }
