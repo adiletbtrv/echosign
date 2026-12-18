@@ -38,7 +38,9 @@ class Manifest(Model):
     onnx_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
     confidence_threshold: Annotated[Confidence, Field(gt=0)]
     labels: Annotated[list[Label], Field(min_length=2)]
-    encoding: Literal["landmarks_v1", "pose_v1", "pose_v2", "pose_v3"] = "landmarks_v1"
+    encoding: Literal["landmarks_v1", "pose_v1", "pose_v2", "pose_v3", "pose_v4"] = (
+        "landmarks_v1"
+    )
     background_logit: bool = False
     minimum_frames: Annotated[int, Field(ge=1, le=FRAME_COUNT)] = 1
 
@@ -129,6 +131,7 @@ def finger_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
 
 # One descriptor per class, in vocabulary order.
 MOTION_WIDTHS = (70, 36, 39, 31)
+GEOMETRY_WIDTHS = (89, 46, 41, 33)
 
 
 def _stats(values, mask):
@@ -140,8 +143,39 @@ def _stats(values, mask):
     return mean, spread
 
 
+def _unit(vectors: NDArray[np.float32]) -> NDArray[np.float32]:
+    return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-5)
+
+
+def _speed(values, mask):
+    # A missed detection breaks the trajectory. Never bridge the gap.
+    return _stats(np.abs(np.diff(values, axis=1)), mask[:, 1:] & mask[:, :-1])[0]
+
+
+def _palm_axes(root):
+    forward = _unit(root[..., 9, :])
+    normal = _unit(np.cross(root[..., 5, :], root[..., 17, :]))
+    across = _unit(root[..., 5, :] - root[..., 17, :])
+    return np.concatenate(
+        [forward[..., 1:], np.abs(forward[..., :1]), np.abs(normal), across[..., 1:]],
+        axis=-1,
+    )
+
+
+def _finger_posture(root, tips, reach, spread):
+    bases = root[..., [2, 5, 9, 13, 17], :]
+    direction = tips - bases
+    alignment = (_unit(direction) * _unit(bases)).sum(-1)
+    fingers = root[..., 1:, :].reshape(*root.shape[:-2], 5, 4, 3)
+    length = np.linalg.norm(np.diff(fingers, axis=-2), axis=-1).sum(-1)
+    extension = np.linalg.norm(direction, axis=-1) / np.maximum(length, 1e-5)
+    return np.concatenate([alignment, extension, reach, spread], axis=-1)
+
+
 def _motion(
     points: NDArray[np.float32],
+    *,
+    geometry: bool = False,
 ) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
     """Pool finger extension, opposition and relative motion without tracking hand IDs."""
     wrist = points[..., 0, :]
@@ -209,11 +243,54 @@ def _motion(
     three = np.hstack(
         [avg[:, :10], avg[:, 14:], variation[:, :10], variation[:, 14:], motion]
     )
+    if geometry:
+        # Question gestures combine moving fingers with relatively still wrists.
+        axes = _palm_axes(root).mean(2)
+        orientation, _ = _stats(axes, pair)
+        posture = _finger_posture(root, tips, reach, spread)
+        _, flex = _stats(posture.mean(2), pair)
+        positions = np.concatenate(
+            [gap * 3, contact * 3, wrist[..., :2].mean(2) * 4], axis=-1
+        )
+        gap_mean, drift = _stats(positions, pair)
+        stillness = np.hstack(
+            [drift[:, :2], drift[:, -2:], drift[:, 2:7].mean(1, keepdims=True)]
+        )
+        tips_z = tips[..., 2].mean(2)
+        _, depth_spread = _stats(tips_z, pair)
+        how_many = np.hstack(
+            [
+                shape_mean,
+                gap_mean[:, :2],
+                stillness * 4,
+                orientation,
+                deviation[:, :10],
+                depth_spread,
+                deviation[:, 10:],
+                flex,
+                mean[:, 5:10] * 0.5,
+                depth * 0.5,
+                _speed(axes, pair) * 4,
+            ]
+        )
+        close = np.hstack([close, gap_mean[:, :2], orientation])
+
+        # A static number and a moving sign can share the same handshape.
+        speed = _speed(raised[..., :2] * 6, visible) * 2
+        # Double the squared distance contribution without duplicating columns.
+        two[:, 10:14] *= np.sqrt(2.0)
+        three[:, -3:-1] *= np.sqrt(2.0)
+        two = np.hstack([two, speed])
+        three = np.hstack([three, speed])
     return np.hstack([how_many, close, two, three]).astype(np.float32), visible
 
 
 def motion_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
     return _motion(points)[0]
+
+
+def geometry_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
+    return _motion(points, geometry=True)[0]
 
 
 def window_points(frames: Window) -> NDArray[np.float32]:
@@ -271,6 +348,7 @@ class Recognizer:
             "pose_v1": POSE_WIDTH,
             "pose_v2": POSE_WIDTH + FINGER_WIDTH,
             "pose_v3": sum(MOTION_WIDTHS),
+            "pose_v4": sum(GEOMETRY_WIDTHS),
             "landmarks_v1": FEATURE_COUNT,
         }[manifest.encoding]
         recognizer.probabilities(np.zeros(width, dtype=np.float32))
@@ -291,9 +369,11 @@ class Recognizer:
         return probabilities[0]
 
     def predict(self, request: InferenceRequest) -> InferenceResult:
-        if self.manifest.encoding == "pose_v3":
+        if self.manifest.encoding in ("pose_v3", "pose_v4"):
             points = window_points(request.frames)
-            vectors, masks = _motion(points)
+            vectors, masks = _motion(
+                points, geometry=self.manifest.encoding == "pose_v4"
+            )
             vector, visible = vectors[0], masks[0]
         elif self.manifest.encoding in ("pose_v1", "pose_v2"):
             points = window_points(request.frames)

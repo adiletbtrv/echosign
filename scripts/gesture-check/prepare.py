@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 SERVICE = HERE.parents[1] / "apps" / "ml-service"
 CHECK_GLOSSES = {
     "slovo-isolated-4-v1": {"HOW_MANY", "CLOSE", "THREE"},
+    "slovo-isolated-4-v4": {"HOW_MANY", "CLOSE", "TWO", "THREE"},
     "slovo-isolated-4-v3": {"HOW_MANY", "CLOSE", "TWO", "THREE"},
     "slovo-isolated-4-v2": {"HOW_MANY", "CLOSE", "TWO", "THREE"},
 }
