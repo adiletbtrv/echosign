@@ -38,7 +38,7 @@ class Manifest(Model):
     onnx_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
     confidence_threshold: Annotated[Confidence, Field(gt=0)]
     labels: Annotated[list[Label], Field(min_length=2)]
-    encoding: Literal["landmarks_v1", "pose_v1", "pose_v2"] = "landmarks_v1"
+    encoding: Literal["landmarks_v1", "pose_v1", "pose_v2", "pose_v3"] = "landmarks_v1"
     background_logit: bool = False
     minimum_frames: Annotated[int, Field(ge=1, le=FRAME_COUNT)] = 1
 
@@ -127,6 +127,95 @@ def finger_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
     ).astype(np.float32)
 
 
+# One descriptor per class, in vocabulary order.
+MOTION_WIDTHS = (70, 36, 39, 31)
+
+
+def _stats(values, mask):
+    """Invalid frames do not contribute to either moment."""
+    values = np.where(mask[..., None], values, 0)
+    count = np.maximum(mask.sum(1, keepdims=True), 1).astype(np.float32)
+    mean = values.sum(1) / count
+    spread = np.sqrt((((values - mean[:, None]) ** 2) * mask[..., None]).sum(1) / count)
+    return mean, spread
+
+
+def _motion(
+    points: NDArray[np.float32],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
+    """Pool finger extension, opposition and relative motion without tracking hand IDs."""
+    wrist = points[..., 0, :]
+    root = points - wrist[..., None, :]
+    scale = np.linalg.norm(root, axis=-1).max(axis=-1)
+    valid = np.isfinite(scale) & (scale >= 1e-5)
+    root /= np.maximum(scale[..., None, None], 1e-5)
+    root[~valid] = 0
+    tips = root[..., 4::4, :]
+    bend = np.linalg.norm(tips - root[..., [2, 5, 9, 13, 17], :], axis=-1)
+    reach = np.linalg.norm(tips, axis=-1)
+    spread = np.linalg.norm(np.diff(tips, axis=-2), axis=-1)
+    thumb = np.linalg.norm(tips[..., :1, :] - root[..., [5, 9, 13, 17], :], axis=-1)
+    shape = np.concatenate([bend, reach, spread, thumb], axis=-1)
+
+    # Pool only synchronous detections for two-handed signs.
+    pair = valid.all(2)
+    dx = np.sign(wrist[:, :, 1, 0] - wrist[:, :, 0, 0])
+    inward = (tips[:, :, 0, :, 0] - tips[:, :, 1, :, 0]) * dx[..., None] / 2
+    elevation = tips[..., 1].mean(2)
+    direction = np.concatenate([inward, elevation, spread.mean(2)], axis=-1)
+    mean, deviation = _stats(direction, pair)
+    shape_mean, _ = _stats(shape.mean(2), pair)
+    depth, _ = _stats(tips[..., 2].mean(2), pair)
+    gap = np.abs(wrist[:, :, 0, :2] - wrist[:, :, 1, :2])
+    contact = np.linalg.norm(
+        points[:, :, 0, 4::4, :2] - points[:, :, 1, 4::4, :2], axis=-1
+    )
+    distances = np.concatenate([gap * 3, contact], axis=-1)
+    diff = np.diff(distances, axis=1)
+    diff[~(pair[:, 1:] & pair[:, :-1])] = 0
+    how_many = np.hstack(
+        [
+            mean,
+            deviation,
+            diff.mean(1) * 5,
+            np.abs(diff).mean(1) * 5,
+            shape_mean,
+            mean[:, 5:10],
+            depth,
+        ]
+    )
+    # Missing either endpoint must not look like a closing movement.
+    first = _stats(distances[:, :6], pair[:, :6])[0]
+    last = _stats(distances[:, -6:], pair[:, -6:])[0]
+    delta = (last - first) * ((pair[:, :6].any(1) & pair[:, -6:].any(1))[:, None])
+    close = np.hstack(
+        [shape_mean, mean[:, 5:10] * 2, mean[:, :5], delta, pair.mean(1, keepdims=True)]
+    )
+
+    # Numbers are signed with the raised hand. The thumb distinguishes TWO from THREE.
+    index = np.argmin(np.where(valid, wrist[..., 1], np.inf), axis=2)
+    hand = np.take_along_axis(shape, index[..., None, None], axis=2).squeeze(2)
+    raised = np.take_along_axis(wrist, index[..., None, None], axis=2).squeeze(2)
+    # A height tie must not turn detector slot swaps into wrist motion.
+    tied = pair & (gap[..., 1] == 0)
+    hand[tied] = shape[tied].mean(1)
+    raised[tied] = wrist[tied].mean(1)
+    visible = valid.any(2)
+    avg, variation = _stats(hand, visible)
+    _, movement = _stats(raised, visible)
+    adjacent = pair & (gap[..., 1] < 0.18)
+    motion = np.hstack([movement[:, :2] * 6, adjacent.mean(1, keepdims=True)])
+    two = np.hstack([avg, variation, motion])
+    three = np.hstack(
+        [avg[:, :10], avg[:, 14:], variation[:, :10], variation[:, 14:], motion]
+    )
+    return np.hstack([how_many, close, two, three]).astype(np.float32), visible
+
+
+def motion_features(points: NDArray[np.float32]) -> NDArray[np.float32]:
+    return _motion(points)[0]
+
+
 def window_points(frames: Window) -> NDArray[np.float32]:
     points = np.full((1, FRAME_COUNT, 2, 21, 3), np.nan, dtype=np.float32)
     for index, frame in enumerate(frames):
@@ -181,6 +270,7 @@ class Recognizer:
         width = {
             "pose_v1": POSE_WIDTH,
             "pose_v2": POSE_WIDTH + FINGER_WIDTH,
+            "pose_v3": sum(MOTION_WIDTHS),
             "landmarks_v1": FEATURE_COUNT,
         }[manifest.encoding]
         recognizer.probabilities(np.zeros(width, dtype=np.float32))
@@ -201,7 +291,11 @@ class Recognizer:
         return probabilities[0]
 
     def predict(self, request: InferenceRequest) -> InferenceResult:
-        if self.manifest.encoding in ("pose_v1", "pose_v2"):
+        if self.manifest.encoding == "pose_v3":
+            points = window_points(request.frames)
+            vectors, masks = _motion(points)
+            vector, visible = vectors[0], masks[0]
+        elif self.manifest.encoding in ("pose_v1", "pose_v2"):
             points = window_points(request.frames)
             vectors, masks = _encode_pose(points)
             vector, visible = vectors[0], masks[0]
