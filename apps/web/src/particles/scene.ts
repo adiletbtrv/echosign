@@ -15,6 +15,11 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   let gather = 0, speed = 0, held = false, preview = 0;
   let yaw = 0, pitch = 0;
   let targetYaw = 0, targetPitch = 0;
+  let offsetX = 0, offsetY = 0, targetX = 0, targetY = 0;
+  function center() {
+    targetX = targetY = 0;
+    if (paused) offsetX = offsetY = 0;
+  }
   let time = 0;
   let frame = 0, last = 0;
   let slowFrames = 0, samples = 0;
@@ -25,7 +30,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   function draw() {
     const drift = 1 - mark;
     renderer.draw(time, bends, mark, gather, yaw + drift * .11 * Math.sin(time * .72),
-      pitch + drift * .04 * Math.cos(time));
+      pitch + drift * .04 * Math.cos(time), offsetX, offsetY);
   }
 
   // Switch targets only in free flight. No finger or logo is ever warped
@@ -41,6 +46,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   }
 
   function begin() {
+    center();
     held = true;
     preview = 0;
     index = nextIndex;
@@ -58,6 +64,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   function release(kind: "tap" | "hold" | "cancel") {
     if (!held) return;
     held = false;
+    center();
     if (kind !== "cancel") nextIndex = (index + 1) % poses.length;
     preview = kind === "tap" ? tapSeconds : 0;
     if (paused && !preview) {
@@ -68,6 +75,7 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
   }
 
   function reset() {
+    center();
     held = false;
     preview = nextIndex = 0;
     if (paused) {
@@ -99,7 +107,10 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
     gather = Math.max(0, Math.min(1, gather + target * dt - change * responseSeconds));
     speed = gather === 0 || gather === 1 ? 0 : speed + change;
     if (scattering && gather === 0) setTarget();
-    const follow = 1 - Math.exp(-11 * dt);
+    const follow = 1 - Math.exp((held ? -22 : -11) * dt);
+    const track = 1 - Math.exp((held ? -38 : -15) * dt);
+    offsetX += (targetX - offsetX) * track;
+    offsetY += (targetY - offsetY) * track;
     yaw += (targetYaw - yaw) * follow;
     pitch += (targetPitch - pitch) * follow;
     draw();
@@ -144,6 +155,17 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
       release("tap");
     },
     rotation() { return { yaw: targetYaw, pitch: targetPitch }; },
+    drag(yawAngle: number, pitchAngle: number, x: number, y: number) {
+      if (!held) return;
+      // Convert screen deltas to clip space, easing into the edges of the scene.
+      targetX = .4 * Math.tanh(5 * x);
+      targetY = -.3 * Math.tanh(2 * y / .3);
+      if (paused) {
+        offsetX = targetX;
+        offsetY = targetY;
+      }
+      this.rotate(yawAngle, pitchAngle);
+    },
     rotate(x: number, y: number) {
       if (!held && !preview) {
         begin();

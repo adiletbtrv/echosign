@@ -122,12 +122,13 @@
   position: absolute;
   inset: 0 0 5%;
   width: 100%;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pinch-zoom;
+  -webkit-touch-callout: none;
   cursor: grab;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.hand-surface:disabled { cursor: default; }
+.hand-surface:disabled { cursor: default; touch-action: auto; }
 .hand-surface:active { cursor: grabbing; }
 .hand-surface :is(canvas, img) {
   position: absolute;

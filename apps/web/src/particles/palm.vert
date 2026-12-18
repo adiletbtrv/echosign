@@ -12,6 +12,7 @@ uniform vec4 flexion;
 uniform float logo;
 uniform float scale;
 uniform vec2 rotation;
+uniform vec2 offset;
 out vec4 ink;
 
 mat2 turn(float a) {
@@ -62,6 +63,7 @@ void main() {
   float arc = 4. * mixAmount * (1. - mixAmount);
   p.xy += vec2(-path.y, path.x) * arc * (.13 + .24 * seed.y);
   p.xy *= 1. + .08 * p.z;
+  p.xy += offset;
   gl_Position = vec4(p.xy + vec2(.015, -.01), 0., 1.);
 
   float rim = pow(max(0., 1. - abs(n.z)), 2.);

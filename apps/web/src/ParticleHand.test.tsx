@@ -106,20 +106,31 @@ it("gathers on pointer down, stays assembled while dragging and releases on canc
   const hand = await surface();
   hand.setPointerCapture = vi.fn();
   Object.defineProperty(hand, "clientWidth", { value: 500 });
-  const pointer = (type: string, clientX: number) => {
-    const event = new MouseEvent(type, { clientX, bubbles: true });
-    Object.assign(event, { pointerId: 1, isPrimary: true });
+  const pointer = (type: string, clientX: number, clientY = 0) => {
+    const event = new MouseEvent(type, { clientX, clientY, bubbles: true });
+    Object.assign(event, { pointerId: 1, isPrimary: true, pointerType: "touch" });
     fireEvent(hand, event);
   };
   pointer("pointerdown", 100);
   elapse(1000);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
-  pointer("pointermove", 245);
+  pointer("pointermove", 102, 2);
+  elapse(48);
+  expect(renderer.draw.mock.lastCall?.slice(6)).toEqual([0, 0]);
+  pointer("pointermove", 245, -90);
+  elapse(64);
+  const drag = renderer.draw.mock.lastCall;
+  expect(drag?.[6]).toBeGreaterThan(.25);
+  expect(drag?.[6]).toBeLessThan(.4);
+  expect(drag?.[7]).toBeGreaterThan(.18);
+  expect(drag?.[7]).toBeLessThan(.3);
   elapse(4800);
   expect(renderer.draw.mock.lastCall?.[4]).toBeLessThan(-.6);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(1);
   pointer("pointercancel", 245);
   elapse(1100);
+  expect(renderer.draw.mock.lastCall?.[6]).toBeCloseTo(0);
+  expect(renderer.draw.mock.lastCall?.[7]).toBeCloseTo(0);
   expect(renderer.draw.mock.lastCall?.[3]).toBe(0);
   pointer("pointerdown", 100);
   expect(hand).toHaveAccessibleDescription(/^Ладонь\./);

@@ -37,7 +37,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
     },
     lowerLoad() { count = Math.max(4000, count - 2000); },
     dispose() { points.length = 0; },
-    draw(time: number, bends: Float32Array, logo: number, gather: number, yaw: number, pitch: number) {
+    draw(time: number, bends: Float32Array, logo: number, gather: number, yaw: number, pitch: number, offsetX = 0, offsetY = 0) {
       const cx = canvas.width / 2, cy = canvas.height / 2, scale = Math.min(cx, cy);
       const size = Math.max(1.15, scale * .007 * Math.sqrt(points.length / count));
       const drift = time * .38;
@@ -75,6 +75,8 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
           x += tangentX + (cc * rx - sc * ry - x) * pull;
           y += tangentY + (sc * rx + cc * ry - y) * pull;
         }
+        x += offsetX;
+        y += offsetY;
         const fade = 1 - smooth((x * x + y * y - .86) / .14);
         ctx.globalAlpha = (.19 + .39 * p.depth) * fade * (1 - pull * (1 - logo) * Math.min(.85, p.spread * 6));
         ctx.fillRect(cx + scale * x, cy - scale * y, size, size);
