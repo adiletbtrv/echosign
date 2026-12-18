@@ -19,6 +19,8 @@ const microphoneText = {
   listening: "Микрофон включен. Говорите.",
   stopping: "Обрабатываем речь...",
   recognized: "Текст распознан. Проверьте его перед отправкой.",
+  silent: "Речь не распознана. Повторите попытку или введите ответ вручную.",
+  permissionDenied: "Доступ к микрофону запрещен. Разрешите доступ в браузере или введите ответ вручную.",
   unavailable: "Распознавание недоступно. Введите ответ вручную.",
   failed: "Не удалось включить микрофон. Введите ответ вручную.",
 };
@@ -71,15 +73,24 @@ export function useSpeech(enabled: boolean, locale: Locale, onText: (text: strin
         onText(Array.from(transcript).slice(0, 1000).join(""));
       }
     });
-    recognition.addEventListener("error", () => {
+    recognition.addEventListener("error", (event) => {
       if (current.current !== recognition) return;
       current.current = null;
+      const { error } = event as Event & { error?: string };
+      if (error === "no-speech") {
+        report("silent");
+        return;
+      }
+      if (error === "not-allowed") {
+        report("permissionDenied");
+        return;
+      }
       report("unavailable");
     });
     recognition.addEventListener("end", () => {
       if (current.current !== recognition) return;
       current.current = null;
-      report(recognized ? "recognized" : "off");
+      report(recognized ? "recognized" : "silent");
     });
     try {
       recognition.start();
