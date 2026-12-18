@@ -194,6 +194,18 @@ describe("Operator console", () => {
     await waitFor(() => expect(choice()).not.toBeChecked());
   });
 
+  it("never shows more than the QR lifetime when HTTP Date omits milliseconds", async () => {
+    render(<App />);
+    const user = await signIn();
+    const issued = Math.floor(Date.now() / 1000) * 1000 + 999;
+    fetchMock.mockResolvedValueOnce(Response.json({
+      session: { ...session, createdAt: new Date(issued).toISOString() },
+      qr: { expiresAt: new Date(issued + 60_000).toISOString(), payload: { v: 1, joinCode: "q".repeat(22) } },
+    }, { status: 201, headers: { Date: new Date(issued).toUTCString() } }));
+    await user.click(screen.getByRole("button", { name: "Создать QR-сессию" }));
+    expect(await screen.findByRole("timer")).toHaveTextContent("Код действует еще 60 с");
+  });
+
   it("keeps a fresh QR visible when the kiosk clock is ahead", async () => {
     render(<App />);
     const user = await signIn();
