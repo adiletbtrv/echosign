@@ -5,10 +5,12 @@ import numpy as np
 import pytest
 
 from echosign_ml.model import (
+    GEOMETRY_WIDTHS,
     MOTION_WIDTHS,
     Label,
     Manifest,
     Recognizer,
+    geometry_features,
     motion_features,
 )
 
@@ -61,17 +63,20 @@ def test_pair_motion_ignores_slot_order_and_distinguishes_opening():
     np.testing.assert_array_equal(motion_features(points), 0)
 
 
-def test_motion_scores_match_each_classifier(tmp_path):
+@pytest.mark.parametrize(
+    ("widths", "encoding"), [(MOTION_WIDTHS, "pose_v3"), (GEOMETRY_WIDTHS, "pose_v4")]
+)
+def test_motion_scores_match_each_classifier(tmp_path, widths, encoding):
     rng = np.random.default_rng(9)
-    vectors = rng.normal(size=(32, sum(MOTION_WIDTHS))).astype(np.float32)
-    parts = np.split(vectors, np.cumsum(MOTION_WIDTHS)[:-1], axis=1)
+    vectors = rng.normal(size=(32, sum(widths))).astype(np.float32)
+    parts = np.split(vectors, np.cumsum(widths)[:-1], axis=1)
     classifiers = tuple(fit_class(x[:3], x[3:20], x[20:30], 0.1) for x in parts)
     weights = export([], np.array([]), classifiers)
     manifest = Manifest(
-        model_version="test-v3",
+        model_version=encoding,
         source="https://example.test/",
         license="fixture",
-        encoding="pose_v3",
+        encoding=encoding,
         background_logit=True,
         minimum_frames=12,
         confidence_threshold=0.7,
@@ -92,3 +97,48 @@ def test_motion_scores_match_each_classifier(tmp_path):
                 + 0.84
             )
             assert np.log(probs[i] / probs[-1]) == pytest.approx(expected, abs=1e-4)
+
+
+def test_geometry_invariant_to_mirroring_slot_order_and_missing_hands():
+    rng = np.random.default_rng(31)
+    points = rng.uniform(0.2, 0.8, (4, 15, 2, 21, 3)).astype(np.float32)
+    points[0, :, 1] = np.nan
+    points[1, :, 1, 0, 1] = points[1, :, 0, 0, 1]
+    points[2, 4:7] = np.nan
+    points[3] = 0
+    vectors = geometry_features(points)
+    assert vectors.shape == (4, sum(GEOMETRY_WIDTHS))
+    assert np.isfinite(vectors).all()
+    np.testing.assert_array_equal(vectors[0, : sum(GEOMETRY_WIDTHS[:2])], 0)
+    np.testing.assert_array_equal(vectors[3], 0)
+    swapped = points.copy()
+    swapped[:, ::2] = points[:, ::2, ::-1]
+    np.testing.assert_allclose(geometry_features(swapped), vectors, atol=1e-6)
+    swapped[..., 0] = 1 - swapped[..., 0]
+    np.testing.assert_allclose(geometry_features(swapped), vectors, atol=1e-5)
+
+
+def test_number_speed_does_not_bridge_missing_frames():
+    points = np.full((2, 15, 2, 21, 3), np.nan, dtype=np.float32)
+    points[:, :, 0] = 0
+    points[:, :, 0, :, 1] = np.linspace(0.7, 0.5, 21)
+    points[:, 8:, 0, :, 0] = 0.25
+    points[1, 7] = np.nan
+    parts = np.split(geometry_features(points), np.cumsum(GEOMETRY_WIDTHS)[:-1], axis=1)
+    for number in parts[2:]:
+        assert number[0, -2] > 0
+        np.testing.assert_array_equal(number[1, -2:], 0)
+
+
+def test_rejection_margin_uses_only_background_scores_and_floor():
+    rng = np.random.default_rng(8)
+    positive = rng.normal(1, 0.1, (8, 4))
+    negative = rng.normal(-1, 0.1, (30, 4))
+    background = np.vstack([positive[:4], negative[:4]])
+    classifier, cutoff = fit_class(positive, negative, background, 0.4, rank=3, floor=0)
+    scores = classifier.decision_function(background)
+    assert cutoff == pytest.approx(sorted(scores)[-3])
+    _, cutoff = fit_class(positive, negative, negative[:4], 0.4, floor=0.25)
+    assert cutoff == 0.25
+    with pytest.raises(ValueError, match="calibration"):
+        fit_class(positive, negative, background, 0.4, rank=9)

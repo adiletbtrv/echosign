@@ -15,13 +15,13 @@ from sklearn.svm import SVC
 from .contracts import InferenceRequest
 from .convert_slovo import HAND_ORDER, WINDOW, encode_window, iter_landmarks
 from .model import (
+    GEOMETRY_WIDTHS,
     INPUT_NAME,
-    MOTION_WIDTHS,
     OUTPUT_NAME,
     Label,
     Manifest,
     Recognizer,
-    motion_features,
+    geometry_features,
 )
 
 # The candidate list fixes the signer split before vocabulary selection on calibration.
@@ -76,7 +76,8 @@ def fit_class(
     background: np.ndarray,
     gamma: float,
     *,
-    closing: bool = False,
+    rank: int = 2,
+    floor: float = 0.25,
 ) -> tuple[SVC, float]:
     """Train against the closest competing poses, then limit calibration false accepts."""
     nearest = np.minimum.reduce([np.sum((negative - p) ** 2, axis=1) for p in positive])
@@ -86,8 +87,8 @@ def fit_class(
         np.vstack([positive, hard]), np.r_[np.ones(len(positive)), np.zeros(len(hard))]
     )
     scores = classifier.decision_function(background)
-    # CLOSE has a wider range of motion. Keep both cutoffs above the SVM boundary.
-    rank, floor = (3, 0.0) if closing else (2, 0.25)
+    if rank < 1 or len(scores) < rank or floor < 0:
+        raise ValueError("Invalid background calibration")
     return classifier, max(floor, float(np.sort(scores)[-rank]))
 
 
@@ -319,6 +320,15 @@ def training_windows(
     return np.stack(windows), np.asarray(parents)
 
 
+# RBF width, rejection rank among calibration negatives, minimum margin.
+CALIBRATION = {
+    "HOW_MANY": (0.25, 2, 0.0),
+    "CLOSE": (0.6, 2, 0.0),
+    "TWO": (0.4, 3, 0.0),
+    "THREE": (0.25, 2, 0.25),
+}
+
+
 def train(dataset: Path, output: Path, landmarks: Path) -> None:
     with np.load(dataset, allow_pickle=False) as source:
         frames, labels, signers = source["frames"], source["labels"], source["signers"]
@@ -330,17 +340,16 @@ def train(dataset: Path, output: Path, landmarks: Path) -> None:
         landmarks, sample_ids, frames, (split == 0) & np.isin(labels, list(VOCABULARY))
     )
     vectors = np.vstack(
-        [motion_features(batch) for batch in np.array_split(frames, 40)]
+        [geometry_features(batch) for batch in np.array_split(frames, 40)]
     )
     if len({sha256(row.tobytes()).digest() for row in vectors}) != len(labels):
         raise ValueError("Duplicate descriptor")
     unknown = (split == 1) & ~np.isin(labels, list(VOCABULARY))
-    augmented = motion_features(extra)
+    augmented = geometry_features(extra)
     classifiers = []
     start = 0
-    for word, width, gamma in zip(
-        VOCABULARY, MOTION_WIDTHS, (0.3, 1.0, 0.5, 1.5), strict=True
-    ):
+    for word, width in zip(VOCABULARY, GEOMETRY_WIDTHS, strict=True):
+        gamma, rank, floor = CALIBRATION[VOCABULARY[word][0]]
         columns = slice(start, start + width)
         positive = vectors[(split == 0) & (labels == word), columns]
         positive = np.vstack([positive, augmented[labels[parents] == word, columns]])
@@ -350,14 +359,15 @@ def train(dataset: Path, output: Path, landmarks: Path) -> None:
                 vectors[(split == 0) & (labels != word), columns],
                 vectors[unknown, columns],
                 gamma,
-                closing=VOCABULARY[word][0] == "CLOSE",
+                rank=rank,
+                floor=floor,
             )
         )
         start += width
     weights = export([], np.array([]), tuple(classifiers))
     manifest = Manifest(
-        model_version="slovo-isolated-4-v3",
-        encoding="pose_v3",
+        model_version="slovo-isolated-4-v4",
+        encoding="pose_v4",
         background_logit=True,
         minimum_frames=12,
         confidence_threshold=0.70,
