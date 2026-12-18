@@ -249,7 +249,9 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
 }
 
 function remainingSeconds(expiry: number) {
-  return expiry ? Math.max(0, Math.ceil((expiry - serverNow()) / 1000)) : 0;
+  // HTTP Date drops milliseconds. Rounding up must not exceed the 60-second QR lifetime.
+  const seconds = Math.ceil((expiry - serverNow()) / 1000);
+  return Math.min(60, Math.max(0, seconds));
 }
 
 function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
