@@ -16,7 +16,7 @@ from echosign_ml.model import (
 
 pytest.importorskip("onnx")
 pytest.importorskip("sklearn")
-from echosign_ml.train_slovo import export, fit_digit
+from echosign_ml.train_slovo import export, fit_class
 
 
 def request(visible=15):
@@ -46,7 +46,7 @@ def test_number_features_ignore_mirroring_slots_and_missing_hands():
 def test_digit_export_matches_svm_and_rejects_short_windows(tmp_path):
     positive = finger_features(window_points(request().frames))
     negative = np.random.default_rng(7).normal(size=(25, FINGER_WIDTH))
-    svm, cutoff = fit_digit(positive, negative[:20], negative[20:], 0.25)
+    svm, cutoff = fit_class(positive, negative[:20], negative[20:], 0.25)
     assert sum(svm.decision_function(negative[20:]) > cutoff) <= 2
     weights = export([np.zeros((1, POSE_WIDTH))], np.array([1.0]), ((svm, cutoff),))
     manifest = Manifest(
