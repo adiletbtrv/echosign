@@ -183,6 +183,7 @@ jobs:
           python -m pip_audit
           python -m ruff check .
           python -m pytest -q
+          python -m pytest -q ../../scripts/gesture-check/test_prepare.py
 
   mobile-ci:
     runs-on: ubuntu-24.04
