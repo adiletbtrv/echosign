@@ -80,7 +80,7 @@ test("a one-finger drag keeps the pose under touch on both mobile surfaces", { t
     await hand.scrollIntoViewIfNeeded();
     const box = await hand.boundingBox();
     assert.ok(box);
-    const y = await page.evaluate(() => scrollY);
+    const y = await page.evaluate(() => document.documentElement.scrollTop);
     const touch = (type, dx, dy) => client.send("Input.dispatchTouchEvent", {
       type, touchPoints: type === "touchEnd" ? [] : [
         { x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy },
@@ -91,7 +91,7 @@ test("a one-finger drag keeps the pose under touch on both mobile surfaces", { t
     assert.match(await hand.getAttribute("aria-describedby"), /hand-keys/);
     assert.match(await page.locator("#hand-keys").textContent(), /^Ладонь/);
     await touch("touchEnd");
-    assert.equal(await page.evaluate(() => scrollY), y);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollTop), y);
     await hand.tap();
     assert.match(await page.locator("#hand-keys").textContent(), /^Один/);
   }

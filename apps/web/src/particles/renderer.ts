@@ -6,7 +6,9 @@ import fragment from "./palm.frag?raw";
 
 // Open XYZ (1/256 mm) and normal, digit index, curled XYZ and normal,
 // then the midpoint offset (2/3 mm) that bends each particle's trajectory.
-const budgets = [12000, mobilePoints, maxPoints];
+// Smaller buffers also reduce blending and compositing work on high-DPI phones.
+const budgets = [6000, 10000, 15000, mobilePoints, maxPoints];
+const resolution = [384, 480, 560, 680, 1024];
 
 export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data: ArrayBuffer, software = false) {
   // Hosts without byte ranges return the full file, which remains valid.
@@ -81,7 +83,10 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, data
     pixelRatio = ratio;
     width = w;
     height = h;
-    const dpr = Math.min(pixelRatio, 2, (640 + level * 192) / Math.max(w, h, 1));
+    if (!width || !height) return;
+    // Some servers ignore the mobile range request and return desktop geometry.
+    if (w <= 480) level = Math.min(level, budgets.indexOf(mobilePoints));
+    const dpr = Math.min(pixelRatio, 2, resolution[level] / Math.max(w, h, 1));
     const pixelWidth = Math.max(1, Math.round(w * dpr));
     const pixelHeight = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;

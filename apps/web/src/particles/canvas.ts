@@ -11,7 +11,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Canvas unavailable");
   const bytes = new DataView(data);
-  const mark = sampleMark(10000);
+  const mark = sampleMark(canvas.clientWidth <= 480 ? 5000 : 10000);
   const points = Array.from({ length: mark.length / 2 }, (_, i) => {
     const base = i * 22;
     const coord = (offset: number) => bytes.getInt16(base + offset, true) / 32000;
@@ -28,18 +28,19 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
     };
   });
 
+  const tones = ["#123cba", "#0061ed", "#07188f", "#164bdc"];
   let count = points.length;
   return {
     resize(width: number, height: number) {
-      const ratio = Math.min(devicePixelRatio, 850 / Math.max(1, width, height));
+      const ratio = Math.min(devicePixelRatio, (width <= 480 ? 480 : 850) / Math.max(1, width, height));
       canvas.width = Math.max(1, Math.round(width * ratio));
       canvas.height = Math.max(1, Math.round(height * ratio));
     },
-    lowerLoad() { count = Math.max(4000, count - 2000); },
+    lowerLoad() { count = Math.max(2200, Math.floor(count * .75)); },
     dispose() { points.length = 0; },
     draw(time: number, bends: Float32Array, logo: number, gather: number, yaw: number, pitch: number, offsetX = 0, offsetY = 0) {
       const cx = canvas.width / 2, cy = canvas.height / 2, scale = Math.min(cx, cy);
-      const size = Math.max(1.15, scale * .007 * Math.sqrt(points.length / count));
+      const size = Math.max(1.15, scale * .007 * Math.sqrt(10000 / count));
       const drift = time * .38;
       const tilt = .83 + .37 * Math.sin(drift * 1.4), roll = .38 + .34 * Math.cos(drift);
       const ct = Math.cos(tilt), st = Math.sin(tilt), cr = Math.cos(roll), sr = Math.sin(roll);
@@ -48,9 +49,11 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
       ctx.globalAlpha = 1;
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const lift = .04 * Math.cos(.6 * time);
+      const band = Math.ceil(count / tones.length);
       for (let i = 0; i < count; i++) {
         const p = points[i];
-        if (i % 2500 === 0) ctx.fillStyle = ["#123cba", "#0061ed", "#07188f", "#164bdc"][i / 2500];
+        if (i % band === 0) ctx.fillStyle = tones[i / band];
         const a = p.phase + drift * (1 + .24 * p.strand);
         const width = .61 + .12 * Math.sin(3 * a - drift * 3 + p.strand * 1.6)
           + .065 * Math.sin(5 * a - time * .57) + .14 * p.strand
@@ -58,7 +61,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement, data: ArrayBuffe
         const u = width * Math.cos(a);
         const v = width * Math.sin(a) * ct - .42 * Math.sin(2 * a + time * .29 + p.strand * 1.9) * st;
         let x = cr * u - sr * v + .055 * Math.sin(.74 * time + a);
-        let y = sr * u + cr * v + .04 * Math.cos(.6 * time);
+        let y = sr * u + cr * v + lift;
         const bend = bends[p.digit];
         const formY = logo ? p.my : p.y + p.dy * bend;
         const delay = .16 * p.depth + .07 * smooth((p.dust - .83) / .14) + .05 * (formY + 1);

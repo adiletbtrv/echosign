@@ -89,8 +89,8 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
     const interval = last ? now - last : 0;
     last = now;
     if (interval > 19) slowFrames++;
-    if (++samples === 60) {
-      if (slowFrames > 15) renderer.lowerLoad();
+    if (++samples === 30) {
+      if (slowFrames >= 6) renderer.lowerLoad();
       samples = slowFrames = 0;
     }
     const dt = Math.min(.05, interval / 1000);
@@ -119,11 +119,15 @@ export function runParticles(canvas: HTMLCanvasElement, renderer: ReturnType<typ
 
   function update() {
     cancelAnimationFrame(frame);
-    last = 0;
+    last = samples = slowFrames = 0;
     if (!document.hidden && visible && !paused) frame = requestAnimationFrame(tick);
   }
+  let width = -1, height = -1;
   function resize() {
-    renderer.resize(canvas.clientWidth, canvas.clientHeight);
+    if (canvas.clientWidth === width && canvas.clientHeight === height) return;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    renderer.resize(width, height);
     draw();
   }
   const bounds = new ResizeObserver(resize);

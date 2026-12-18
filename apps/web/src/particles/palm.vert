@@ -45,33 +45,39 @@ void main() {
   path.xy = turn(.38 + .34 * cos(drift)) * path.xy;
   path.xy += vec2(.055 * sin(.74 * time + a), .04 * cos(.6 * time));
 
-  float bend = flexion[int(digit)];
-  vec3 hand = mix(position, curled, bend) / 32000.;
-  float wrist = (1. - smoothstep(-.85, -.37, hand.y)) * (1. - logo);
-  float dust = smoothstep(.83, .97, seed.w);
-  float swirl = phase + time * (.84 + seed.z * .61);
-  vec3 flutter = vec3(cos(swirl), sin(swirl + strand), sin(swirl));
-  vec3 form = mix(hand, vec3(mark, depth * .055), logo);
-  form += flutter * (.003 + dust * mix(.086, .028, logo) + wrist * wrist * .18);
-  vec3 n = orient(mix(normal, curledNormal, bend));
-  // Small groups arrive together, with a few loose grains trailing behind.
-  float delay = .16 * seed.z + .07 * dust + .05 * (form.y + 1.);
-  float t = clamp((gather - delay) / .66, 0., 1.);
-  float pull = t * t * (3. - 2. * t);
-  float mixAmount = seed.w > .97 ? 0. : pull;
-  vec3 p = mix(path, orient(form), mixAmount);
-  float arc = 4. * mixAmount * (1. - mixAmount);
-  p.xy += vec2(-path.y, path.x) * arc * (.13 + .24 * seed.y);
+  vec3 p = path;
+  float mixAmount = 0.;
+  float light = 0.;
+  float shade = 0.;
+  // Free flight is the steady state. Skip finger, palm and lighting math then.
+  if (gather > 0. && seed.w <= .97) {
+    float bend = flexion[int(digit)];
+    vec3 hand = mix(position, curled, bend) / 32000.;
+    float wrist = (1. - smoothstep(-.85, -.37, hand.y)) * (1. - logo);
+    float dust = smoothstep(.83, .97, seed.w);
+    float swirl = phase + time * (.84 + seed.z * .61);
+    vec3 flutter = vec3(cos(swirl), sin(swirl + strand), sin(swirl));
+    vec3 form = mix(hand, vec3(mark, depth * .055), logo);
+    form += flutter * (.003 + dust * mix(.086, .028, logo) + wrist * wrist * .18);
+    vec3 n = orient(mix(normal, curledNormal, bend));
+    // Small groups arrive together, with a few loose grains trailing behind.
+    float delay = .16 * seed.z + .07 * dust + .05 * (form.y + 1.);
+    float t = clamp((gather - delay) / .66, 0., 1.);
+    mixAmount = t * t * (3. - 2. * t);
+    p = mix(path, orient(form), mixAmount);
+    float arc = 4. * mixAmount * (1. - mixAmount);
+    p.xy += vec2(-path.y, path.x) * arc * (.13 + .24 * seed.y);
+
+    float rim = pow(max(0., 1. - abs(n.z)), 2.);
+    float facing = smoothstep(-.35, .35, n.z);
+    light = max(0., dot(n, vec3(.55, -.39, .73)));
+    shade = (.27 + .56 * light + .48 * rim) * (.38 + .62 * facing);
+    shade *= (1. - .82 * wrist) * (1. - .62 * dust);
+    shade = mix(shade, .55 - .27 * dust, logo);
+  }
   p.xy *= 1. + .08 * p.z;
   p.xy += offset;
   gl_Position = vec4(p.xy + vec2(.015, -.01), 0., 1.);
-
-  float rim = pow(max(0., 1. - abs(n.z)), 2.);
-  float facing = smoothstep(-.35, .35, n.z);
-  float light = max(0., dot(n, vec3(.55, -.39, .73)));
-  float shade = (.27 + .56 * light + .48 * rim) * (.38 + .62 * facing);
-  shade *= (1. - .82 * wrist) * (1. - .62 * dust);
-  shade = mix(shade, .55 - .27 * dust, logo);
   float alpha = mix(.4 + .22 * depth - .23 * fleck, shade, mixAmount);
   float value = clamp(.53 - p.y * .52 + .24 * depth + mixAmount * (1. - logo) * (light * .4 - .17), 0., 1.);
   vec3 blue = mix(vec3(.0, .42, 1.), vec3(.01, .029, .49), value);
