@@ -13,16 +13,15 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.svm import SVC
 
 from .contracts import InferenceRequest
+from .convert_slovo import HAND_ORDER, WINDOW, encode_window, iter_landmarks
 from .model import (
-    FINGER_WIDTH,
     INPUT_NAME,
+    MOTION_WIDTHS,
     OUTPUT_NAME,
-    POSE_WIDTH,
     Label,
     Manifest,
     Recognizer,
-    finger_features,
-    pose_features,
+    motion_features,
 )
 
 # The candidate list fixes the signer split before vocabulary selection on calibration.
@@ -71,8 +70,13 @@ def signer_split(signers: np.ndarray, labels: np.ndarray) -> np.ndarray:
     return result
 
 
-def fit_digit(
-    positive: np.ndarray, negative: np.ndarray, background: np.ndarray, gamma: float
+def fit_class(
+    positive: np.ndarray,
+    negative: np.ndarray,
+    background: np.ndarray,
+    gamma: float,
+    *,
+    closing: bool = False,
 ) -> tuple[SVC, float]:
     """Train against the closest competing poses, then limit calibration false accepts."""
     nearest = np.minimum.reduce([np.sum((negative - p) ** 2, axis=1) for p in positive])
@@ -82,12 +86,13 @@ def fit_digit(
         np.vstack([positive, hard]), np.r_[np.ones(len(positive)), np.zeros(len(hard))]
     )
     scores = classifier.decision_function(background)
-    # Demand a margin above the third strongest unknown, even with a small calibration set.
-    return classifier, max(-0.35, float(np.sort(scores)[-3]))
+    # CLOSE has a wider range of motion. Keep both cutoffs above the SVM boundary.
+    rank, floor = (3, 0.0) if closing else (2, 0.25)
+    return classifier, max(floor, float(np.sort(scores)[-rank]))
 
 
-def digit_nodes(
-    name: str, classifier: SVC, cutoff: float, tensors: list, nodes: list
+def class_nodes(
+    name: str, features: str, classifier: SVC, cutoff: float, tensors: list, nodes: list
 ) -> str:
     """Export libsvm's binary RBF decision function using standard ONNX operators."""
 
@@ -102,7 +107,7 @@ def digit_nodes(
         return key
 
     delta = op(
-        "Sub", "_delta", ["fingers", constant("_support", classifier.support_vectors_)]
+        "Sub", "_delta", [features, constant("_support", classifier.support_vectors_)]
     )
     distance = op("ReduceSumSquare", "_distance", [delta], axes=[1], keepdims=0)
     exponent = op("Mul", "_kernel", [distance, constant("_gamma", [-classifier.gamma])])
@@ -118,27 +123,22 @@ def digit_nodes(
 def export(
     prototypes: list[np.ndarray],
     radii: np.ndarray,
-    digits: tuple[tuple[SVC, float], ...] = (),
+    classifiers: tuple[tuple[SVC, float], ...] = (),
 ) -> bytes:
-    """Combine temporal templates and optional RBF digit scores with a rejection logit."""
+    """Combine optional templates and per-class RBF scores with a rejection logit."""
     if not np.isfinite(radii).all() or (radii <= 0).any():
         raise ValueError("Invalid calibration distances")
     tensors = []
     nodes = []
     scores = []
-    width = prototypes[0].shape[1]
-    pose_input = INPUT_NAME
-    if digits:
-        pose_input = "pose"
-        tensors.append(
-            numpy_helper.from_array(np.array([width, FINGER_WIDTH], np.int64), "widths")
-        )
-        nodes.append(
-            helper.make_node(
-                "Split", [INPUT_NAME, "widths"], [pose_input, "fingers"], axis=1
-            )
-        )
-        width += FINGER_WIDTH
+    widths = [model.n_features_in_ for model, _ in classifiers]
+    inputs = [f"features_{i}" for i in range(len(widths))]
+    if prototypes:
+        widths.insert(0, prototypes[0].shape[1])
+        inputs.insert(0, "pose")
+    width = sum(widths)
+    tensors.append(numpy_helper.from_array(np.array(widths, np.int64), "widths"))
+    nodes.append(helper.make_node("Split", [INPUT_NAME, "widths"], inputs, axis=1))
     for i, (template, radius) in enumerate(zip(prototypes, radii, strict=True)):
         name = f"class_{i}"
         tensors.extend(
@@ -151,7 +151,7 @@ def export(
         )
         nodes.extend(
             [
-                helper.make_node("Sub", [pose_input, name], [name + "_diff"]),
+                helper.make_node("Sub", ["pose", name], [name + "_diff"]),
                 helper.make_node(
                     "ReduceSumSquare", [name + "_diff"], [name + "_d"], axes=[1]
                 ),
@@ -162,8 +162,10 @@ def export(
             ]
         )
         scores.append(name + "_score")
-    for i, (classifier, cutoff) in enumerate(digits):
-        scores.append(digit_nodes(f"digit_{i}", classifier, cutoff, tensors, nodes))
+    for i, (classifier, cutoff) in enumerate(classifiers):
+        scores.append(
+            class_nodes(f"svm_{i}", f"features_{i}", classifier, cutoff, tensors, nodes)
+        )
     tensors.append(numpy_helper.from_array(np.array([[-8]], np.float32), "reject"))
     nodes.extend(
         [
@@ -278,50 +280,84 @@ def evaluate(
     }
 
 
-def train(dataset: Path, output: Path) -> None:
+def training_windows(
+    landmarks: Path,
+    sample_ids: np.ndarray,
+    frames: np.ndarray,
+    selected: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sample neighboring windows only from the selected training recordings."""
+    pending = {sample_ids[i]: i for i in np.flatnonzero(selected)}
+    windows, parents = [], []
+    with landmarks.open(encoding="utf-8") as source:
+        for key, records in iter_landmarks(source):
+            if key not in pending:
+                continue
+            index = pending.pop(key)
+            center = (len(records) - WINDOW) // 2
+            if center < 0 or not np.array_equal(
+                encode_window(records[center : center + WINDOW], key),
+                frames[index],
+                equal_nan=True,
+            ):
+                raise ValueError(f"Center window mismatch for {key}")
+            for offset in (-6, -3, 3, 6):
+                start = center + offset
+                if start < 0 or start + WINDOW > len(records):
+                    continue
+                segment = records[start : start + WINDOW]
+                if any(set(frame) - set(HAND_ORDER) for frame in segment):
+                    continue
+                points = encode_window(segment, key)
+                if np.isfinite(points[:, :, 0, 0]).any(1).sum() >= 12:
+                    windows.append(points)
+                    parents.append(index)
+    if pending:
+        raise ValueError("Missing training recordings in landmark source")
+    if not windows:
+        raise ValueError("No additional training windows")
+    return np.stack(windows), np.asarray(parents)
+
+
+def train(dataset: Path, output: Path, landmarks: Path) -> None:
     with np.load(dataset, allow_pickle=False) as source:
         frames, labels, signers = source["frames"], source["labels"], source["signers"]
-        if len(set(source["sample_ids"])) != len(labels):
+        sample_ids = source["sample_ids"]
+        if len(set(sample_ids)) != len(labels):
             raise ValueError("Repeated sample ID")
     split = signer_split(signers, labels)
+    extra, parents = training_windows(
+        landmarks, sample_ids, frames, (split == 0) & np.isin(labels, list(VOCABULARY))
+    )
     vectors = np.vstack(
-        [
-            np.hstack([pose_features(batch), finger_features(batch)])
-            for batch in np.array_split(frames, 40)
-        ]
+        [motion_features(batch) for batch in np.array_split(frames, 40)]
     )
     if len({sha256(row.tobytes()).digest() for row in vectors}) != len(labels):
         raise ValueError("Duplicate descriptor")
     unknown = (split == 1) & ~np.isin(labels, list(VOCABULARY))
-    background = vectors[unknown, :POSE_WIDTH]
-    fingers = vectors[:, POSE_WIDTH:]
-    digits = tuple(
-        fit_digit(
-            fingers[(split == 0) & (labels == word)],
-            fingers[(split == 0) & (labels != word)],
-            fingers[unknown],
-            gamma,
-        )
-        for word, gamma in (("два", 0.25), ("три", 0.1))
-    )
-    templates = [
-        vectors[(split == 0) & (labels == word), :POSE_WIDTH]
-        for word in ("сколько", "закрыть")
-    ]
-    # Bound the radius for each class with the closest 0.1% of calibration negatives.
-    radii = np.array(
-        [
-            np.quantile(
-                np.stack([np.sum((background - t) ** 2, axis=1) for t in group]).min(0),
-                0.001,
+    augmented = motion_features(extra)
+    classifiers = []
+    start = 0
+    for word, width, gamma in zip(
+        VOCABULARY, MOTION_WIDTHS, (0.3, 1.0, 0.5, 1.5), strict=True
+    ):
+        columns = slice(start, start + width)
+        positive = vectors[(split == 0) & (labels == word), columns]
+        positive = np.vstack([positive, augmented[labels[parents] == word, columns]])
+        classifiers.append(
+            fit_class(
+                positive,
+                vectors[(split == 0) & (labels != word), columns],
+                vectors[unknown, columns],
+                gamma,
+                closing=VOCABULARY[word][0] == "CLOSE",
             )
-            for group in templates
-        ]
-    )
-    weights = export(templates, radii, digits)
+        )
+        start += width
+    weights = export([], np.array([]), tuple(classifiers))
     manifest = Manifest(
-        model_version="slovo-isolated-4-v2",
-        encoding="pose_v2",
+        model_version="slovo-isolated-4-v3",
+        encoding="pose_v3",
         background_logit=True,
         minimum_frames=12,
         confidence_threshold=0.70,
@@ -342,6 +378,9 @@ def train(dataset: Path, output: Path) -> None:
     calibration = evaluate(recognizer, frames, labels, vectors, split == 1)
     print("Calibration", json.dumps(calibration), flush=True)
     report = evaluate(recognizer, frames, labels, vectors, split == 2, output)
+    report["extra_training_windows"] = dict(
+        Counter(VOCABULARY[label][0] for label in labels[parents])
+    )
     report["calibration"] = calibration
     report["model_version"] = manifest.model_version
     report["onnx_sha256"] = manifest.onnx_sha256
@@ -362,5 +401,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--landmarks", type=Path, required=True)
     args = parser.parse_args()
-    train(args.dataset, args.output)
+    train(args.dataset, args.output, args.landmarks)
