@@ -194,10 +194,11 @@ describe("Operator console", () => {
     await waitFor(() => expect(choice()).not.toBeChecked());
   });
 
-  it("keeps a fresh QR visible when the kiosk clock is ahead", async () => {
+  it("shows a 60-second QR even when the kiosk clock is ahead and HTTP Date drops milliseconds", async () => {
     render(<App />);
     const user = await signIn();
-    const time = Date.now();
+    // The HTTP date rounds down to the second while the QR expiry retains .999.
+    const time = Math.floor(Date.now() / 1000) * 1000 + 999;
     const clock = vi.spyOn(Date, "now").mockReturnValue(time + 3600000);
     try {
       // The login token also appears stale on the kiosk, so restore it first.
@@ -210,7 +211,7 @@ describe("Operator console", () => {
       }, { status: 201, headers: { Date: new Date(time).toUTCString() } }));
       await user.click(screen.getByRole("button", { name: "Создать QR-сессию" }));
       expect(await screen.findByRole("img", { name: /QR-код/ })).toBeVisible();
-      expect(screen.getByRole("timer")).toHaveTextContent(/действует еще/);
+      expect(screen.getByRole("timer")).toHaveTextContent("Код действует еще 60 с");
     } finally {
       clock.mockRestore();
     }
