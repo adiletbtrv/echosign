@@ -29,6 +29,8 @@ const webDir = fileURLToPath(new URL("../apps/web/", import.meta.url));
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const webOrigin = `http://${webHost}:${webPort}`;
 const databasePassword = randomBytes(24).toString("hex");
+const runtimePassword = randomBytes(24).toString("hex");
+const runtimeUrl = `postgresql://echosign_api:${runtimePassword}@127.0.0.1:${pg}/postgres`;
 const databaseUrl = `postgresql://echosign_local:${databasePassword}@127.0.0.1:${pg}/postgres`;
 const email = process.env.STAFF_EMAIL || "operator@example.test";
 const password = process.env.STAFF_PASSWORD || randomBytes(18).toString("base64url");
@@ -105,12 +107,15 @@ try {
     return await probe.done === null;
   });
   await checked(postgres("psql", ["-h", "127.0.0.1", "-p", String(pg), "-U", "echosign_local", "-d", "postgres",
-    "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "migrations/001_session_core.sql", "-f", "migrations/002_stream_tickets.sql"], {
-    cwd: apiDir, env: { ...process.env, PGPASSWORD: databasePassword },
+    "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "migrations/001_session_core.sql", "-f", "migrations/002_stream_tickets.sql",
+    "-f", "migrations/003_mvp_operations.sql", "-f", "scripts/setup-staging-role.sql", "-f", "scripts/local-role-password.sql"], {
+    cwd: apiDir, env: { ...process.env, PGPASSWORD: databasePassword, ECHOSIGN_LOCAL_ROLE_PASSWORD: runtimePassword },
   }));
 
   if (mode === "--api-test") {
-    task = node(["--test", "test/*.test.ts"], apiDir, { TEST_DATABASE_URL: databaseUrl });
+    task = node(["--test", "test/*.test.ts"], apiDir, {
+      TEST_DATABASE_URL: databaseUrl, RESTRICTED_TEST_DATABASE_URL: runtimeUrl,
+    });
     await Promise.race([checked(task), stopped]);
   } else {
     await checked(node(["src/provision-staff.ts"], apiDir, {
@@ -118,7 +123,7 @@ try {
       STAFF_PASSWORD: password, STAFF_ROLE: "operator",
     }));
     api = node(["src/server.ts"], apiDir, {
-      HOST: "127.0.0.1", PORT: String(apiPort), DATABASE_URL: databaseUrl,
+      HOST: "127.0.0.1", PORT: String(apiPort), DATABASE_URL: runtimeUrl,
       QR_REPLAY_KEY: randomBytes(32).toString("hex"), AUTH_ALLOWED_ORIGINS: webOrigin,
       AUTH_CROSS_SITE_REFRESH_COOKIE: crossSiteCookie,
     });

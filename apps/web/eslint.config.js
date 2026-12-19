@@ -7,11 +7,15 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    files: ["public/sw.js"],
+    languageOptions: { globals: globals.serviceworker },
+  },
+  {
     files: ["src/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
   },
   {
     files: ["e2e/**/*.mjs"],
-    languageOptions: { globals: { ...globals.node, window: "readonly", document: "readonly" } },
+    languageOptions: { globals: { ...globals.node, window: "readonly", document: "readonly", navigator: "readonly", caches: "readonly" } },
   },
 ];

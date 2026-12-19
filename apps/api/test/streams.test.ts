@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import WebSocket from 'ws'
 import { buildApp } from '../src/app.ts'
 import { hashPassword, token } from '../src/credentials.ts'
+import type { InferenceResult } from '../src/inference.ts'
 import { STREAM_PROTOCOL } from '../src/stream-transport.ts'
 
 if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a migrated test database.')
@@ -13,9 +14,18 @@ if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL })
 const origin = 'https://operator.example.test'
 let now = Date.now()
-const options = { pool, replayKey: randomBytes(32), allowedOrigins: [origin], inferenceReady: async () => true, clock: () => now }
+const options = { pool, distributedStreams: true, replayKey: randomBytes(32), allowedOrigins: [origin], inferenceReady: async () => true, clock: () => now }
 const api = buildApp(options)
-const otherApi = buildApp(options)
+const inferenceJobs: ReturnType<typeof Promise.withResolvers<InferenceResult>>[] = []
+const otherApi = buildApp({
+  ...options,
+  inference: (_input, signal) => {
+    const job = Promise.withResolvers<InferenceResult>()
+    signal.addEventListener('abort', () => job.reject(signal.reason), { once: true })
+    inferenceJobs.push(job)
+    return job.promise
+  },
+})
 const password = token()
 const tenant = randomUUID()
 const operator = { id: randomUUID(), email: randomUUID() + '@example.test' }
@@ -52,19 +62,19 @@ async function signIn(email = operator.email) {
   return response.json<{ accessToken: string; expiresAt: string }>()
 }
 
-async function create(accessToken: string) {
+async function create(accessToken: string, historyRequested = false) {
   const response = await api.inject({
     method: 'POST', url: '/v1/sessions',
     headers: { ...bearer(accessToken), 'idempotency-key': randomUUID() },
-    payload: { sector: 'public_service', operatorLocale: 'ru' },
+    payload: { sector: 'public_service', operatorLocale: 'ru', historyRequested },
   })
   assert.equal(response.statusCode, 201, response.body)
   return response.json<{ session: { id: string }; qr: { payload: { joinCode: string } } }>()
 }
 
-async function join(joinCode: string) {
+async function join(joinCode: string, historyConsent = false) {
   const response = await api.inject({
-    method: 'POST', url: '/v1/sessions/join', payload: { joinCode, locale: 'ky' },
+    method: 'POST', url: '/v1/sessions/join', payload: { joinCode, locale: 'ky', historyConsent },
   })
   assert.equal(response.statusCode, 200, response.body)
   return response.json<{ accessToken: string; expiresAt: string }>()
@@ -108,9 +118,9 @@ class Client {
   readonly closed: Promise<number>
   readonly id: string
 
-  constructor(id: string, ticket: string, browser = false) {
+  constructor(id: string, ticket: string, browser = false, address = host) {
     this.id = id
-    this.socket = new WebSocket(wsUrl(id, ticket), STREAM_PROTOCOL, { origin: browser ? origin : undefined, handshakeTimeout: 4_000 })
+    this.socket = new WebSocket(wsUrl(id, ticket, address), STREAM_PROTOCOL, { origin: browser ? origin : undefined, handshakeTimeout: 4_000 })
     this.socket.on('message', bytes => {
       this.messages.push(JSON.parse(bytes.toString()) as Envelope)
       this.inbox.emit('message')
@@ -162,6 +172,8 @@ test('ticket scope, expiration, logout, and one redemption across two API instan
     const staff = await signIn(member.email)
     const forbidden = await issue(session.id, staff.accessToken)
     assert.equal(forbidden.statusCode, 404)
+    const history = await api.inject({ url: '/v1/sessions/' + session.id + '/messages', headers: bearer(staff.accessToken) })
+    assert.equal(history.statusCode, 404)
     assert.equal(forbidden.json().error.code, 'NOT_FOUND')
   }
 
@@ -192,7 +204,7 @@ test('ticket scope, expiration, logout, and one redemption across two API instan
 
 test('active stream enforces roles, forwards final text once, replays by cursor, and closes via REST', { timeout: 30_000 }, async () => {
   const owner = await signIn()
-  const { session, qr } = await create(owner.accessToken)
+  const { session, qr } = await create(owner.accessToken, true)
   const operatorClient = new Client(session.id, (await mint(session.id, owner.accessToken)).ticket, true)
   const clients = [operatorClient]
   try {
@@ -224,6 +236,9 @@ test('active stream enforces roles, forwards final text once, replays by cursor,
     assert.equal(delivered.payload.text, first.text)
     assert.equal(delivered.payload.locale, 'ru')
     assert.equal(delivered.payload.languageFallback, true)
+    const empty = await api.inject({ url: '/v1/sessions/' + session.id + '/messages', headers: bearer(owner.accessToken) })
+    assert.deepEqual(empty.json(), { items: [], nextCursor: null })
+    assert.equal((await pool.query('SELECT id FROM echosign.session_message WHERE session_id = $1', [session.id])).rowCount, 0)
 
     operatorClient.send('operator.message', first, sent)
     assert.deepEqual((await operatorClient.next('event.ack')).payload, { eventId: sent, status: 'duplicate' })
@@ -313,6 +328,89 @@ test('landmark windows, role validation, unavailable inference, and payload clos
   }
 })
 
+test('inference publishes only the requested localizations and limits the room queue', { timeout: 30_000 }, async () => {
+  const owner = await signIn()
+  const { session, qr } = await create(owner.accessToken, true)
+  const mobileAuth = await join(qr.payload.joinCode, true)
+  const mobile = new Client(session.id, (await mint(session.id, mobileAuth.accessToken)).ticket, false, otherHost)
+  const operator = new Client(session.id, (await mint(session.id, owner.accessToken)).ticket, true, otherHost)
+  const clients = [mobile, operator]
+  try {
+    for (const client of clients) {
+      await client.next('session.ready')
+      await client.resume(null)
+      await client.next('session.state')
+    }
+    const phraseId = 'ps_show_passport'
+    operator.send('operator.message', { messageId: randomUUID(), phase: 'final', source: 'quick_phrase', text: null, locale: 'ru', phraseId })
+    assert.equal((await operator.next('event.ack')).payload.status, 'accepted')
+    const echo = await operator.next('operator.message')
+    assert.equal(echo.payload.locale, 'ru')
+    assert.equal(echo.payload.text, 'Покажите паспорт.')
+    const phrase = await mobile.next('operator.message')
+    assert.equal(phrase.payload.text, 'Паспортуңузду көрсөтүңүз.')
+    assert.equal(phrase.payload.locale, 'ky')
+    assert.equal(phrase.payload.languageFallback, false)
+    assert.equal(phrase.payload.phraseId, phraseId)
+
+    const frames = Array.from({ length: 15 }, () => ({
+      left: Array.from({ length: 21 }, () => [0.1, 0.1, 0]), right: null,
+    }))
+    const send = (seq: number) => mobile.send('landmarks.window', {
+      seq, captureStartMs: seq * 500, durationMs: 500, captureFormat: 'mediapipe_hands_v1', frames,
+    })
+    const first = send(0)
+    assert.equal((await mobile.next('event.ack')).payload.eventId, first)
+    const second = send(1)
+    assert.equal((await mobile.next('event.ack')).payload.eventId, second)
+    const overflow = send(2)
+    const pressure = await mobile.next('error')
+    assert.equal(pressure.payload.code, 'BACKPRESSURE')
+    assert.equal(pressure.payload.eventId, overflow)
+    assert.equal(inferenceJobs.length, 1)
+    inferenceJobs[0]!.resolve({
+      status: 'translated', text: 'Паспорт', translations: { ru: 'Паспорт', ky: 'Өздүк күбөлүк' },
+      confidence: 0.94, glosses: ['passport'], reason: null, modelVersion: 'fixture',
+    })
+    const ru = await operator.next('translation.result')
+    const ky = await mobile.next('translation.result')
+    assert.equal(ru.payload.windowId, first)
+    assert.equal(ky.payload.windowId, first)
+    assert.equal(ru.payload.text, 'Паспорт')
+    assert.equal(ky.payload.text, 'Өздүк күбөлүк')
+    assert.equal('translations' in ky.payload, false)
+    assert.equal(inferenceJobs.length, 2)
+    inferenceJobs[1]!.resolve({
+      status: 'uncertain', text: null, translations: null, confidence: 0.25,
+      glosses: [], reason: 'low_confidence', modelVersion: 'fixture',
+    })
+    assert.equal((await operator.next('translation.result')).payload.windowId, second)
+    assert.equal((await mobile.next('translation.result')).payload.reason, 'low_confidence')
+    const url = '/v1/sessions/' + session.id + '/messages'
+    const history = await api.inject({ url, headers: bearer(owner.accessToken) })
+    assert.equal(history.statusCode, 200, history.body)
+    assert.deepEqual(history.json().items.map((item: { text: string }) => item.text), ['Покажите паспорт.', 'Паспорт'])
+    const page = await api.inject({ url: url + '?limit=1', headers: bearer(mobileAuth.accessToken) })
+    assert.equal(page.json().items[0].text, phrase.payload.text)
+    assert.equal(page.json().items[0].sourceText, echo.payload.text)
+    const next = url + '?cursor=' + page.json().nextCursor
+    assert.equal((await api.inject({ url: next, headers: bearer(owner.accessToken) })).statusCode, 400)
+    const last = await api.inject({ url: next, headers: bearer(mobileAuth.accessToken) })
+    assert.equal(last.json().items[0].text, ky.payload.text)
+    assert.equal(last.json().items[0].sourceText, null)
+    assert.equal(last.json().nextCursor, null)
+    await pool.query('UPDATE echosign.session_message SET created_at = $1 WHERE session_id = $2',
+      [new Date(now - 86_400_000), session.id])
+    assert.deepEqual((await api.inject({ url, headers: bearer(owner.accessToken) })).json(), { items: [], nextCursor: null })
+    const queue = await api.inject({ url: '/v1/analytics/uncertain-gestures', headers: bearer(owner.accessToken) })
+    assert.equal(queue.statusCode, 200, queue.body)
+    assert.deepEqual(queue.json().items.map((entry: { reason: string }) => entry.reason), ['low_confidence'])
+  } finally {
+    for (const job of inferenceJobs) job.reject(new Error('Test finished'))
+    for (const client of clients) client.terminate()
+  }
+})
+
 test('resume reports a gap for an expired cursor and an open socket stops after logout', { timeout: 30_000 }, async () => {
   const owner = await signIn()
   const { session, qr } = await create(owner.accessToken)
@@ -341,5 +439,60 @@ test('resume reports a gap for an expired cursor and an open socket stops after 
     assert.equal(await renewed.closed, 4002)
   } finally {
     for (const client of clients) client.terminate()
+  }
+})
+
+test('different API instances relay both directions and replace only the reconnecting peer', { timeout: 30000 }, async () => {
+  const owner = await signIn()
+  const { session, qr } = await create(owner.accessToken)
+  const guest = await join(qr.payload.joinCode)
+  const id = session.id
+  const staff = new Client(id, (await mint(id, owner.accessToken)).ticket, true)
+  const mobile = new Client(id, (await mint(id, guest.accessToken)).ticket, false, otherHost)
+  let replacement: Client | undefined
+  let switched: Client | undefined
+  try {
+    for (const client of [staff, mobile]) {
+      await client.next('session.ready')
+      await client.resume(null)
+      await client.next('session.state')
+    }
+    const text = Array.from({ length: 1000 }, (_, n) => String.fromCodePoint(0x20000 + n)).join('')
+    const outgoing = { messageId: randomUUID(), source: 'typed', phase: 'final', locale: 'ru', text, phraseId: null }
+    const sent = staff.send('operator.message', outgoing)
+    assert.equal((await staff.next('event.ack')).payload.eventId, sent)
+    await staff.next('operator.message')
+    const delivered = await mobile.next('operator.message')
+    assert.equal(delivered.payload.text, text)
+    mobile.send('landmarks.window', {
+      seq: 1, captureStartMs: 0, durationMs: 500, captureFormat: 'mediapipe_hands_v1',
+      frames: Array.from({ length: 15 }, () => ({ left: null, right: null })),
+    })
+    await mobile.next('event.ack')
+    assert.equal((await mobile.next('translation.result')).payload.locale, 'ky')
+    assert.equal((await staff.next('translation.result')).payload.locale, 'ru')
+    replacement = new Client(id, (await mint(id, guest.accessToken)).ticket)
+    await replacement.next('session.ready')
+    assert.equal(await mobile.closed, 4003)
+    await replacement.resume(delivered.id)
+    await replacement.next('session.state')
+    staff.send('operator.message', { ...outgoing, messageId: randomUUID(), text: 'Done' })
+    await staff.next('event.ack')
+    assert.equal((await replacement.next('operator.message')).payload.text, 'Done')
+    switched = new Client(id, (await mint(id, owner.accessToken)).ticket, true, otherHost)
+    await switched.next('session.ready')
+    assert.equal(await staff.closed, 4003)
+    await switched.resume(null)
+    await switched.next('operator.message')
+    await switched.next('session.state')
+    switched.send('operator.message', outgoing, sent)
+    assert.equal((await switched.next('event.ack')).payload.status, 'duplicate')
+    switched.send('operator.message', { ...outgoing, text: 'Changed' })
+    assert.equal((await switched.next('error')).payload.code, 'CONFLICT')
+  } finally {
+    switched?.terminate()
+    staff.terminate()
+    mobile.terminate()
+    replacement?.terminate()
   }
 })

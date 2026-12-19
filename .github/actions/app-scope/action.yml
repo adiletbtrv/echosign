@@ -32,7 +32,11 @@ runs:
           changed=true
         else
           base_available=true
-          paths=$(git diff --name-only --no-renames "$BASE_SHA" HEAD -- "$DIRECTORY" packages .github/actions .github/workflows/ci.yml .gitattributes .gitignore .npmrc package.json package-lock.json docs/openapi.yaml docs/ws-protocol.md)
+          scope=("$DIRECTORY")
+          if [[ "$DIRECTORY" == apps/ml-service ]]; then
+            scope+=(scripts/gesture-check)
+          fi
+          paths=$(git diff --name-only --no-renames "$BASE_SHA" HEAD -- "${scope[@]}" packages .github/actions .github/workflows/ci.yml .gitattributes .gitignore .npmrc package.json package-lock.json docs/openapi.yaml docs/ws-protocol.md)
           if [[ -n "$paths" ]]; then
             changed=true
           fi

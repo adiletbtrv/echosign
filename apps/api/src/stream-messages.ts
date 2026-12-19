@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { uuid } from './contract.ts'
+import { locale, uuid } from './contract.ts'
 
-const locale = z.enum(['ru', 'ky'])
 const coordinate = z.number().min(-2).max(2)
   .refine(value => value === Math.round(value * 10_000) / 10_000)
 const landmark = z.tuple([coordinate, coordinate, coordinate])
 const hand = z.array(landmark).length(21).nullable()
+export const landmarkFrame = z.strictObject({ left: hand, right: hand })
 const landmarkWindow = z.strictObject({
   seq: z.int().min(0).max(2_147_483_647),
   captureStartMs: z.int().min(0),
   durationMs: z.literal(500),
   captureFormat: z.literal('mediapipe_hands_v1'),
-  frames: z.array(z.strictObject({ left: hand, right: hand })).length(15),
+  frames: z.array(landmarkFrame).length(15),
 })
 
 const messageFields = { messageId: uuid, locale }

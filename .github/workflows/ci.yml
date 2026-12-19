@@ -91,12 +91,15 @@ jobs:
         name: Install, audit, and check API
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/echosign_test
+          RESTRICTED_TEST_DATABASE_URL: postgresql://echosign_api@127.0.0.1:${{ job.services.postgres.ports[5432] }}/echosign_test
         run: |
           npm ci
           npm audit --audit-level=high
           npm run lint
           npm run typecheck
-          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/001_session_core.sql -f migrations/002_stream_tickets.sql
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/001_session_core.sql -f migrations/002_stream_tickets.sql -f migrations/003_mvp_operations.sql
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/setup-staging-role.sql
+          node --test ../../scripts/verify-gesture.test.mjs
           npm test
           npm run build
 
@@ -144,6 +147,12 @@ jobs:
           WEB_API_MODE: ${{ matrix.mode }}
           AUTH_CROSS_SITE_REFRESH_COOKIE: ${{ matrix.cross_site_cookie }}
         run: node scripts/local.mjs --smoke
+      - if: matrix.name == 'direct'
+        name: Check Web layout and offline launch
+        working-directory: apps/web
+        run: |
+          npm run build
+          node --test --test-concurrency=1 e2e/layout.mjs e2e/offline.mjs
 
   ml-ci:
     runs-on: ubuntu-24.04
@@ -169,11 +178,12 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Install, audit, and check ML service
         run: |
-          python -m pip install '.[test]'
+          python -m pip install '.[test,train]'
           python -m pip check
           python -m pip_audit
           python -m ruff check .
           python -m pytest -q
+          python -m pytest -q ../../scripts/gesture-check/test_prepare.py
 
   mobile-ci:
     runs-on: ubuntu-24.04
@@ -199,13 +209,62 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            apps/mobile/**/*.gradle.kts
+            apps/mobile/gradle/libs.versions.toml
+            apps/mobile/gradle/wrapper/gradle-wrapper.properties
       - if: steps.scope.outputs.run == 'true'
         name: Check Android and assemble APK
-        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+        shell: bash
+        env:
+          ECHOSIGN_API_BASE_URL: https://echosign-api.vercel.app/
+        run: |
+          log="$RUNNER_TEMP/android-build.log"
+          gradle=(bash ./gradlew --no-daemon --console=plain lintDebug testDebugUnitTest assembleDebug)
+          if ! "${gradle[@]}" 2>&1 | tee "$log"; then
+            if grep -Fq "Received status code 429" "$log"; then
+              reason="Gradle dependency repository returned HTTP 429"
+            # Retry test failures only when every failed test hit the Robolectric download error.
+            elif awk '
+              / > .* FAILED$/ { failed++; fetching = 0; in_test = 1; next }
+              /^$/ { in_test = 0 }
+              in_test && /java\.lang\.AssertionError at MavenArtifactFetcher\.java:/ { fetching = 1 }
+              in_test && fetching && /Caused by: java\.io\.IOException at HttpURLConnection\.java:/ {
+                network++; in_test = 0
+              }
+              END { exit !(failed && failed == network) }
+            ' "$log"; then
+              # Use a separate Maven Central endpoint for the test JVM on retry.
+              export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2"
+              reason="Robolectric download failed, switching to the Google mirror of Maven Central"
+            else
+              echo "::error::Android checks failed without a known dependency download error."
+              exit 1
+            fi
+            echo "::warning::$reason. Retrying once in 60 seconds."
+            sleep 60
+            if ! "${gradle[@]}"; then
+              echo "::error::Android checks failed on retry."
+              exit 1
+            fi
+          fi
+          cd app/build/outputs/apk/debug
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile("app-debug.apk") as apk:
+              expected = os.environ["ECHOSIGN_API_BASE_URL"].encode()
+              dex = [apk.read(path) for path in apk.namelist() if path.endswith(".dex")]
+              if not any(expected in part for part in dex):
+                  raise SystemExit("Missing staging API address in APK")
+          PY
+          sha256sum app-debug.apk > app-debug.apk.sha256
       - if: steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-debug.apk
-          path: apps/mobile/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            apps/mobile/app/build/outputs/apk/debug/app-debug.apk
+            apps/mobile/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
