@@ -379,4 +379,89 @@ class ViewModelsTest {
         }
         ws.disconnect("Test done")
     }
+
+    @Test
+    fun `SessionViewModel suppresses protocol banner when server closes session with SESSION_ENDED`() = runBlocking {
+        val api = NetworkModule.createApi(baseUrl = server.url("/").toString())
+        val wsUrl = server.url("/").toString().replace("http://", "ws://")
+        val ws = EchoSignWebSocketClient(OkHttpClient(), wsUrl, reconnectDelaysMs = listOf(10L))
+        val store = SessionStore()
+        val tts = FakeTtsController()
+        val vm = SessionViewModel(api, ws, store, tts, clockMs = { 0L })
+        val sessionId = "597bd1b7-4048-4f8b-aeed-aa5c3eab5503"
+
+        store.setActiveSession(
+            ActiveSessionCredentials(
+                accessToken = "mobile_token_323456789012345678901234",
+                expiresAt = "2026-12-03T10:30:00Z",
+                session = SessionDto(
+                    id = sessionId,
+                    sector = SectorCode.PUBLIC_SERVICE,
+                    status = SessionStatus.ACTIVE,
+                    operatorLocale = LocaleCode.RU,
+                    mobileLocale = LocaleCode.RU,
+                    historyEnabled = false,
+                    createdAt = "2026-12-03T10:00:00Z",
+                    expiresAt = "2026-12-03T10:30:00Z"
+                )
+            )
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"ticket":"ticket_323456789012345678901234567890","expiresAt":"2026-12-03T10:30:00Z"}""")
+        )
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                    webSocket.send(
+                        """
+                        {
+                          "v":1,"type":"session.ready","id":"11111111-1111-1111-1111-111111111111","sessionId":"$sessionId",
+                          "payload":{"role":"mobile","heartbeatIntervalMs":20000,"maxMessageBytes":49152,
+                          "session":{"id":"$sessionId","sector":"public_service","status":"active","operatorLocale":"ru","mobileLocale":"ru","historyEnabled":false,"createdAt":"2026-12-03T10:00:00Z","expiresAt":"2026-12-03T10:30:00Z","endedAt":null}}
+                        }
+                        """.trimIndent()
+                    )
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("session.resume")) {
+                        webSocket.send(
+                            """{"v":1,"type":"session.resume.result","id":"22222222-2222-2222-2222-222222222222","sessionId":"$sessionId","payload":{"status":"ok"}}"""
+                        )
+                        webSocket.send(
+                            """
+                            {
+                              "v":1,"type":"session.state","id":"33333333-3333-3333-3333-333333333333","sessionId":"$sessionId",
+                              "payload":{"session":{"id":"$sessionId","sector":"public_service","status":"active","operatorLocale":"ru","mobileLocale":"ru","historyEnabled":false,"createdAt":"2026-12-03T10:00:00Z","expiresAt":"2026-12-03T10:30:00Z","endedAt":null}}
+                            }
+                            """.trimIndent()
+                        )
+                        webSocket.send(
+                            """
+                            {
+                              "v":1,"type":"error","id":"44444444-4444-4444-4444-444444444444","sessionId":"$sessionId",
+                              "payload":{"code":"SESSION_ENDED","message":"The session has ended.","eventId":null,"retryable":false}
+                            }
+                            """.trimIndent()
+                        )
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, reason)
+                }
+            })
+        )
+
+        vm.startSessionIfNeeded()
+        withTimeout(5_000) {
+            vm.uiState.first {
+                it.connectionState is kg.echosign.mobile.data.remote.WsConnectionState.Ended
+            }
+        }
+        assertNull(vm.uiState.value.statusBannerError)
+        ws.disconnect("Test done")
+    }
 }

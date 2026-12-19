@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +41,7 @@ fun CardsScreen(
     modifier: Modifier = Modifier
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle().value
+    val largeFont = LocalDensity.current.fontScale > 1.3f
 
     DisposableEffect(Unit) {
         onDispose { viewModel.stopSpeaking() }
@@ -62,11 +64,11 @@ fun CardsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        if (largeFont) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.cards_title),
                     style = MaterialTheme.typography.headlineMedium,
@@ -77,13 +79,40 @@ fun CardsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.secondary
                 )
+                OutlinedButton(
+                    onClick = viewModel::refreshFromServer,
+                    enabled = !state.isRefreshing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(stringResource(R.string.cards_refresh))
+                }
             }
-            OutlinedButton(
-                onClick = viewModel::refreshFromServer,
-                enabled = !state.isRefreshing,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(stringResource(R.string.cards_refresh))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.cards_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = stringResource(R.string.cards_offline_badge),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                OutlinedButton(
+                    onClick = viewModel::refreshFromServer,
+                    enabled = !state.isRefreshing,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(stringResource(R.string.cards_refresh))
+                }
             }
         }
 
@@ -168,32 +197,66 @@ fun CardsScreen(
                             text = card.text,
                             style = MaterialTheme.typography.titleLarge
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Button(
-                                onClick = { viewModel.openFullscreen(card) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                        if (largeFont) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(stringResource(R.string.cards_open_fullscreen))
-                            }
-                            if (state.ttsAvailable) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (state.isSpeaking) viewModel.stopSpeaking()
-                                        else viewModel.speakCard(card)
-                                    },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                Button(
+                                    onClick = { viewModel.openFullscreen(card) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text(
-                                        stringResource(
-                                            if (state.isSpeaking) R.string.session_stop_speak_button
-                                            else R.string.session_speak_button
+                                    Text(stringResource(R.string.cards_open_fullscreen))
+                                }
+                                if (state.ttsAvailable) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (state.isSpeaking) viewModel.stopSpeaking()
+                                            else viewModel.speakCard(card)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                if (state.isSpeaking) R.string.session_stop_speak_button
+                                                else R.string.session_speak_button
+                                            )
                                         )
-                                    )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = { viewModel.openFullscreen(card) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(stringResource(R.string.cards_open_fullscreen))
+                                }
+                                if (state.ttsAvailable) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (state.isSpeaking) viewModel.stopSpeaking()
+                                            else viewModel.speakCard(card)
+                                        },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                if (state.isSpeaking) R.string.session_stop_speak_button
+                                                else R.string.session_speak_button
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
