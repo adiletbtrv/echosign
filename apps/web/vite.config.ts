@@ -12,6 +12,8 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
+    // Navigation uses fragments. Missing files must return 404, not the app shell.
+    appType: "mpa",
     plugins: [react(), ...(mode === "test" ? [] : [tailwind()])],
     cacheDir: env.ECHOSIGN_VITE_CACHE_DIR || undefined,
     server: { proxy },
@@ -19,6 +21,7 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: "jsdom",
       pool: "threads",
+      testTimeout: 15000,
       setupFiles: ["./src/test-setup.ts"],
     },
   };

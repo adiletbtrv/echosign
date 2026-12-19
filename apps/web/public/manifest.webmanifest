@@ -1,11 +1,15 @@
 {
   "id": "/",
-  "name": "EchoSign - консоль оператора",
+  "name": "EchoSign - рабочая консоль",
   "short_name": "EchoSign",
   "lang": "ru",
-  "start_url": "/",
+  "start_url": "/#login",
   "display": "standalone",
-  "background_color": "#eef3ef",
-  "theme_color": "#162f2e",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "background_color": "#fafaf7",
+  "theme_color": "#fafaf7",
+  "icons": [
+    { "src": "/echosign-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/echosign-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/echosign-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
 }
