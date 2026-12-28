@@ -1,20 +1,53 @@
 # EchoSign
 
-EchoSign - помощник для общения посетителя с оператором на стойке обслуживания в Кыргызстане. Android передает точки кистей для распознавания ограниченного словаря РЖЯ. В обратном направлении посетитель читает согласованный текст оператора на русском или кыргызском.
+EchoSign is a team-built accessibility project for service desks in Kyrgyzstan. Staff open a session in a web console, and visitors join from Android by scanning a one-time QR code. Staff can send text and prepared phrases. Visitors can use phrase cards offline or try the experimental recognizer for a small set of isolated Russian Sign Language gestures.
 
-**[Приемка к 21 декабря](docs/RELEASE_CHECKLIST.md)** · [Консоль стенда](https://echosign-staging.vercel.app) · [Kanban](https://github.com/users/adiletbtrv/projects/5) · [Задачи MVP](https://github.com/adiletbtrv/echosign/milestone/1)
+[Staging site](https://echosign-staging.vercel.app/) · [Recorded gesture examples](https://echosign-gesture-check.vercel.app/) · [Issue tracker](https://github.com/adiletbtrv/echosign/issues) · [Project board](https://github.com/users/adiletbtrv/projects/5)
 
-**На 16 декабря** [API](https://echosign-api.vercel.app/health) на Vercel отвечает на [проверку готовности](https://echosign-api.vercel.app/ready). Kotlin-клиент на JVM прошел подключение по QR, повторный запрос, WSS, карточки RU/KY и закрытие. Для проверки на телефоне [скачайте APK и SHA-256](https://github.com/adiletbtrv/echosign/actions/runs/49769479809/artifacts/16984607530) и откройте [инструкцию Android](apps/mobile/README.md).
+## How it works
 
-Цель на 21 декабря 2026 года - демонстрация MVP на тестовых данных. [Проверка жестов](https://echosign-gesture-check.vercel.app/) работает отдельно на пяти записях и одном пустом окне. Для живого перевода нужна [проверка на телефоне](docs/GESTURE_CHECK.md).
+1. A staff member signs in and creates a session. The API issues a QR code that expires after 60 seconds and can be redeemed once.
+2. The Android app joins and opens an authenticated WebSocket stream. The stream can resume after a brief network interruption.
+3. For gesture recognition, the Android client extracts hand landmarks and sends 500 ms windows. The model returns a vocabulary match or abstains. The dictionary and model results cover Russian and Kyrgyz text.
+4. A visitor can open saved phrase cards without a connection. Separately recorded gesture contributions require consent and can be withdrawn.
 
-| Каталог | Назначение |
+| Component | What it does |
 | --- | --- |
-| [Web](apps/web/README.md) | Демонстрация, [вход оператора](https://echosign-staging.vercel.app/#login), аналитика и проверка образцов |
-| [API](apps/api/README.md) | Вход, QR-сессии, WebSocket и доступ к данным |
-| [ML](apps/ml-service/README.md) | Распознавание ограниченного словаря |
-| [Android](apps/mobile/README.md) | QR, камера, диалог и офлайн-карточки |
+| [Web](apps/web/README.md) | React and TypeScript console for staff, session controls, reports and sample review |
+| [API](apps/api/README.md) | Fastify and PostgreSQL backend for staff access, QR sessions and WebSocket delivery |
+| [Android](apps/mobile/README.md) | Kotlin and Compose client for QR pairing, dialogue, camera landmarks and offline cards |
+| [ML](apps/ml-service/README.md) | FastAPI and ONNX Runtime service for four isolated gesture classes |
 
-- Отслеживайте текущий статус в GitHub Issues и PR, сверяйте [архитектуру](docs/ARCHITECTURE.md) и [план до защиты](docs/WORKFLOW_AND_PIPELINE.md).
-- Для работы в команде откройте [правила GitHub](CONTRIBUTING.md) и [инструкцию QA](docs/QA_GUIDE.md).
-- Интеграции начинаются с [REST](docs/openapi.yaml) и [WebSocket](docs/ws-protocol.md).
+See the [architecture](docs/ARCHITECTURE.md), [OpenAPI contract](docs/openapi.yaml) and [WebSocket protocol](docs/ws-protocol.md) for details.
+
+## Run the web console and API locally
+
+Install Node.js 24 and the PostgreSQL 17 command-line tools. Add the PostgreSQL binaries to your PATH or set `PG_BIN` to their directory. From the repository root:
+
+```sh
+npm ci --prefix apps/api
+npm ci --prefix apps/web
+node --env-file-if-exists=.env scripts/local.mjs
+```
+
+The script creates a temporary database, applies migrations and prints the local operator credentials. Open [the local console](http://127.0.0.1:5173/#login). On shutdown, the script removes the temporary database. See the [API guide](apps/api/README.md) for standalone setup, the [Android guide](apps/mobile/README.md) for connecting a device, and the [ML guide](apps/ml-service/README.md) for loading a model.
+
+## Verify a change
+
+For Web, run lint, typecheck, tests and build from `apps/web`. After installing both Node applications, run the local integration smoke from the root:
+
+```sh
+node --env-file-if-exists=.env scripts/local.mjs --smoke
+```
+
+GitHub Actions checks Web, API, ML and Android. Device checks and recorded outcomes are documented in the [QA guide](docs/QA_GUIDE.md) and [release checklist](docs/RELEASE_CHECKLIST.md). Staging staff accounts are provisioned by an administrator. Use synthetic data on the public demo and in bug reports.
+
+The [gesture demo](https://echosign-gesture-check.vercel.app/) replays selected recordings. In the reported Slovo v4 evaluation, the model recognized 21 of 23 in-vocabulary examples and produced nine false translations on 4,753 out-of-vocabulary examples. The evaluation was used to select the version. Read the [evaluation report](docs/GESTURE_CHECK.md) for the signer splits, failure cases and limits of live-camera coverage.
+
+## Contributing
+
+Use the [contribution guide](CONTRIBUTING.md) for branches, review and testing. The [project workflow](docs/WORKFLOW_AND_PIPELINE.md) explains how the team tracks issues and publishes releases.
+
+The first staging integration brought together Iskak's [Android client](https://github.com/adiletbtrv/echosign/pull/22), Diana's [gesture dictionary](https://github.com/adiletbtrv/echosign/pull/24) and [dialogue scenarios](https://github.com/adiletbtrv/echosign/pull/26), Atai's [acceptance tests](https://github.com/adiletbtrv/echosign/pull/25), and Adilet's [integration work](https://github.com/adiletbtrv/echosign/pull/28). See the [contributor list](https://github.com/adiletbtrv/echosign/graphs/contributors) for the project history.
+
+The repository is publicly viewable. The project has no published repository license. Check the separate [Slovo dataset terms](https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf) before using that data.
