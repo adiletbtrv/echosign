@@ -104,7 +104,6 @@ function issueBody(card, issues, login) {
   });
   return [
     ownerLine(card, login),
-    `- Срок - ${card.due}`,
     `- Ветка от dev - \`${card.branch}\``,
     "",
     "## Цель",
@@ -307,7 +306,7 @@ function printPreview(mode, options, assignees) {
       console.log(`Метки (${labels.length}) - ${labels.map((label) => label.name).join(", ")}`);
     }
     for (const card of cards) {
-      console.log(`${card.id} ${card.due} @${assignees.get(card.owner)} ${card.branch} - ${card.title}`);
+      console.log(`${card.id} @${assignees.get(card.owner)} ${card.branch} - ${card.title}`);
     }
   } else {
     console.log("dev от main");
