@@ -63,13 +63,19 @@ def check_page(source: Path, recognizer: Recognizer, cases: list[dict]) -> str:
         status = expected["status"]
         if status == "translated":
             rows.append(
-                f'<li><div>{escape(expected["ru"])}'
+                f'<li><div lang="ru">{escape(expected["ru"])}'
                 f'<small lang="ky">{escape(expected["ky"])}</small></div></li>'
             )
         elif status == "uncertain":
-            rows.append("<li><div>Неизвестный жест<small>Отказ от перевода</small></div></li>")
+            rows.append(
+                '<li><div><span data-copy="uncertain">Неизвестный жест</span>'
+                '<small data-copy="refused">Отказ от перевода</small></div></li>'
+            )
         else:
-            rows.append("<li><div>Руки вне кадра<small>Без перевода</small></div></li>")
+            rows.append(
+                '<li><div><span data-copy="noHands">Руки вне кадра</span>'
+                '<small data-copy="notTranslated">Без перевода</small></div></li>'
+            )
     test = report["splits"]["test"]
     return Template((HERE / "index.html").read_text(encoding="utf-8")).substitute(
         version=escape(version),

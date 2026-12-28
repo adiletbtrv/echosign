@@ -17,6 +17,8 @@ header,footer,.brand,button,li{display:flex;justify-content:space-between;align-
 header{min-height:clamp(5.5rem,7.5vw,7.75rem);border-bottom:1px solid var(--rule)}
 a{color:var(--brand);text-underline-offset:.25em}
 header a{text-decoration:none;color:inherit}
+.header-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.6rem 1rem}
+.header-actions select{border:1px solid var(--rule);border-radius:.5rem;background:#fff;color:var(--ink);min-height:2.75rem;padding:.35rem .55rem;font:inherit}
 a:hover{text-decoration:underline}
 .brand{font-size:clamp(1.4rem,2.1vw,2rem);font-weight:680;letter-spacing:-.04em;gap:.55rem}
 .brand svg{width:1.34em;color:var(--brand)}
@@ -54,7 +56,7 @@ footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
 .done li{animation:reveal .3s ease-out backwards;animation-delay:var(--delay)}
 @media(max-width:52rem){
  .wrap{width:90%}.grid{grid-template-columns:1fr;gap:2.4rem;padding-block:2.4rem}
- h1{font-size:clamp(3.2rem,13vw,5.5rem)}.intro p{margin-block:1.2rem}
+ h1{font-size:clamp(3rem,12vw,5.5rem);overflow-wrap:anywhere}.intro p{margin-block:1.2rem}
  header{min-height:4.5rem;font-size:.9rem}li{gap:.7rem;padding:.8rem 0}
  .info .grid{gap:1.25rem;padding-block:2rem}footer{gap:.75rem}
 }
@@ -64,23 +66,30 @@ footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
 }
 </style>
 <header class="wrap">
-  <a class="brand" href="https://echosign-staging.vercel.app/">
+  <a class="brand" data-site-link href="https://echosign-staging.vercel.app/">
     <svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4.4">
       <path d="M4 20v5"/><path style="--delay:45ms" d="M12 12v19"/><path style="--delay:90ms" d="M20 5v30"/><path style="--delay:135ms" d="M28 10v19"/><path style="--delay:180ms" d="M36 16v5"/>
     </svg>EchoSign
   </a>
-  <a href="https://echosign-staging.vercel.app/">На главную <span aria-hidden="true">↗</span></a>
+  <div class="header-actions">
+    <select id="locale" aria-label="Язык интерфейса">
+      <option value="ru" lang="ru">Русский</option>
+      <option value="ky" lang="ky">Кыргызча</option>
+      <option value="en" lang="en">English</option>
+    </select>
+    <a data-site-link href="https://echosign-staging.vercel.app/"><span data-copy="home">На главную</span> <span aria-hidden="true">↗</span></a>
+  </div>
 </header>
 <main>
   <div class="wrap grid">
     <div class="intro">
-      <h1>Проверка <em>жестов</em></h1>
-      <p>Сервис обработает примеры ниже и сравнит ответы с ожидаемыми. Камера и микрофон не нужны.</p>
-      <button id="run">Проверить распознавание
+      <h1><span data-copy="heading">Проверка</span> <em data-copy="accent">жестов</em></h1>
+      <p data-copy="intro">Сервис сравнит ответы на подготовленных примерах с ожидаемыми. Переводы выводятся на русском и кыргызском. Камера и микрофон не нужны.</p>
+      <button id="run"><span data-copy="run">Проверить распознавание</span>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
       </button>
     </div>
-    <section aria-label="Проверка записей">
+    <section id="recordings" aria-label="Проверка записей">
       <div role="status" id="msg">Ожидаемые ответы</div>
       <ol id="rows" data-version="$version">
         $rows
@@ -89,27 +98,114 @@ footer{padding-block:2rem;font-size:.9rem;flex-wrap:wrap}
   </div>
   <section class="info">
     <div class="wrap grid">
-      <div><h2>Как часто сервис ошибается?</h2>
-        <p>Примеры показывают, как работает сервис. Точность проверяли на $clips записях от $signers человек.</p>
+      <div><h2 data-copy="metrics">Как часто сервис ошибается?</h2>
+        <p data-copy="sample" data-clips="$clips" data-signers="$signers">Примеры показывают, как работает сервис. Точность проверяли на $clips записях от $signers человек.</p>
       </div>
       <div class="stats">
-        <div><strong>$correct из $known</strong><small>знакомых жестов распознаны верно</small></div>
-        <div><strong>$false_accepts из $unknown</strong><small>незнакомых жестов получили ошибочный перевод</small></div>
+        <div><strong data-copy="correct" data-part="$correct" data-total="$known">$correct из $known</strong><small data-copy="correctLabel">знакомых жестов распознаны верно</small></div>
+        <div><strong data-copy="falseAccepts" data-part="$false_accepts" data-total="$unknown">$false_accepts из $unknown</strong><small data-copy="falseLabel">незнакомых жестов получили ошибочный перевод</small></div>
       </div>
     </div>
   </section>
 </main>
 <footer class="wrap">
-  <div>Данные <a href="https://github.com/hukenovs/slovo">Slovo, А. Капитанов и соавторы</a></div>
-  <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf">Условия использования</a>
+  <div><span data-copy="dataset">Данные</span> <a href="https://github.com/hukenovs/slovo" data-copy="authors">Slovo, А. Капитанов и соавторы</a></div>
+  <a href="https://github.com/hukenovs/slovo/blob/main/license/en_us.pdf" data-copy="terms">Условия использования</a>
   <span>$version</span>
 </footer>
 <script>
+const copy = {
+  ru: {
+    title: 'Проверка жестов - EchoSign', locale: 'Язык интерфейса', home: 'На главную',
+    heading: 'Проверка', accent: 'жестов',
+    intro: 'Сервис сравнит ответы на подготовленных примерах с ожидаемыми. Переводы выводятся на русском и кыргызском. Камера и микрофон не нужны.',
+    run: 'Проверить распознавание', recordings: 'Проверка записей', expected: 'Ожидаемые ответы',
+    metrics: 'Как часто сервис ошибается?',
+    sample: ({clips, signers}) => 'Примеры показывают, как работает сервис. Точность проверяли на ' + clips + ' записях от ' + signers + ' человек.',
+    fraction: (part, total) => part + ' из ' + total,
+    correctLabel: 'знакомых жестов распознаны верно', falseLabel: 'незнакомых жестов получили ошибочный перевод',
+    dataset: 'Данные', authors: 'Slovo, А. Капитанов и соавторы', terms: 'Условия использования',
+    uncertain: 'Неизвестный жест', refused: 'Отказ от перевода', noHands: 'Руки вне кадра', notTranslated: 'Без перевода',
+    busy: 'Проверяем записи…', match: 'Совпало', mismatch: 'Ошибка', failure: 'Не удалось получить ответы. Повторите проверку.'
+  },
+  ky: {
+    title: 'Жаңсоолорду текшерүү - EchoSign', locale: 'Интерфейстин тили', home: 'Башкы бетке',
+    heading: 'Жаңсоолорду', accent: 'текшерүү',
+    intro: 'Сервис даяр мисалдардын жыйынтыгын күтүлгөн жооптор менен салыштырат. Котормолор орусча жана кыргызча көрсөтүлөт. Камера менен микрофондун кереги жок.',
+    run: 'Таанууну текшерүү', recordings: 'Жазмаларды текшерүү', expected: 'Күтүлгөн жооптор',
+    metrics: 'Сервис канчалык көп жаңылат?',
+    sample: ({clips, signers}) => 'Бул мисалдар сервистин ишин көрсөтөт. Тактыгын текшерүү үчүн ' + signers + ' адамдан алынган ' + clips + ' жазма колдонулган.',
+    fraction: (part, total) => total + ' ичинен ' + part,
+    correctLabel: 'тааныш жаңсоо туура таанылган', falseLabel: 'тааныш эмес жаңсоо туура эмес которулган',
+    dataset: 'Маалыматтар', authors: 'Slovo, А. Капитанов жана авторлоштор', terms: 'Колдонуу шарттары',
+    uncertain: 'Белгисиз жаңсоо', refused: 'Котормо берилген жок', noHands: 'Кадрда кол көрүнгөн жок', notTranslated: 'Котормо жок',
+    busy: 'Жазмалар текшерилип жатат…', match: 'Дал келди', mismatch: 'Ката', failure: 'Жоопторду алуу мүмкүн болгон жок. Кайра текшерип көрүңүз.'
+  },
+  en: {
+    title: 'Gesture check - EchoSign', locale: 'Interface language', home: 'Home',
+    heading: 'Gesture', accent: 'check',
+    intro: 'The service compares its answers for these recordings with the expected results. It shows translations in Russian and Kyrgyz. No camera or microphone is needed.',
+    run: 'Check recognition', recordings: 'Recording check', expected: 'Expected answers',
+    metrics: 'How often does the service make mistakes?',
+    sample: ({clips, signers}) => 'These examples show how the service works. We evaluated it on ' + clips + ' recordings from ' + signers + ' signers.',
+    fraction: (part, total) => part + ' of ' + total,
+    correctLabel: 'in-vocabulary signs recognized correctly', falseLabel: 'out-of-vocabulary signs translated incorrectly',
+    dataset: 'Dataset', authors: 'Slovo, A. Kapitanov et al.', terms: 'Terms of use',
+    uncertain: 'Unknown sign', refused: 'Translation withheld', noHands: 'No hands in frame', notTranslated: 'No translation',
+    busy: 'Checking recordings…', match: 'Match', mismatch: 'Mismatch', failure: 'Could not get answers. Run the check again.'
+  }
+}
+const localePicker = document.querySelector('#locale')
 const run = document.querySelector('#run')
 const msg = document.querySelector('#msg')
 const rows = document.querySelector('#rows')
 const expected = rows.cloneNode(true)
 const total = expected.children.length
+const storageKey = 'echosign.ui-locale'
+let saved
+try { saved = localStorage.getItem(storageKey) } catch {}
+const supported = value => Object.hasOwn(copy, value)
+const pageUrl = new URL(window.location.href)
+let locale = [pageUrl.searchParams.get('lang'), saved, ...navigator.languages.map(language => language.toLowerCase().split('-')[0])]
+  .find(supported) ?? 'ru'
+let message = 'expected'
+let count = 0
+
+function applyLocale() {
+  const t = copy[locale]
+  document.documentElement.lang = locale
+  document.title = t.title
+  localePicker.value = locale
+  localePicker.setAttribute('aria-label', t.locale)
+  for (const link of document.querySelectorAll('[data-site-link]')) {
+    const site = new URL(link.href)
+    site.searchParams.set('lang', locale)
+    link.href = site.href
+  }
+  document.querySelector('#recordings').setAttribute('aria-label', t.recordings)
+  for (const element of document.querySelectorAll('[data-copy]')) {
+    const key = element.dataset.copy
+    if (key === 'sample') {
+      element.textContent = t.sample(element.dataset)
+    } else if (key === 'correct' || key === 'falseAccepts') {
+      element.textContent = t.fraction(element.dataset.part, element.dataset.total)
+    } else {
+      element.textContent = t[key]
+    }
+  }
+  msg.textContent = message === 'result' ? t.match + ': ' + t.fraction(count, total) : t[message]
+}
+
+localePicker.addEventListener('change', () => {
+  locale = localePicker.value
+  try { localStorage.setItem(storageKey, locale) } catch {}
+  if (pageUrl.searchParams.has('lang')) {
+    pageUrl.searchParams.set('lang', locale)
+    history.replaceState(history.state, '', pageUrl)
+  }
+  applyLocale()
+})
+applyLocale()
 
 run.onclick = async () => {
   run.disabled = true
@@ -117,7 +213,8 @@ run.onclick = async () => {
   rows.classList.remove('done')
   rows.replaceChildren(...expected.cloneNode(true).children)
   msg.className = ''
-  msg.textContent = 'Проверяем записи…'
+  message = 'busy'
+  applyLocale()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30000)
   try {
@@ -125,7 +222,7 @@ run.onclick = async () => {
     if (!response.ok) throw Error()
     const data = await response.json()
     if (data.version !== expected.dataset.version || !Array.isArray(data.results) || data.results.length !== total) throw Error()
-    let count = 0
+    count = 0
     const results = data.results.map((item, index) => {
       if (typeof item.ok !== 'boolean' || !['translated','uncertain','no_hands'].includes(item.status)) throw Error()
       const translated = item.status === 'translated'
@@ -134,25 +231,33 @@ run.onclick = async () => {
       const label = document.createElement('div')
       const detail = document.createElement('small')
       const status = document.createElement('b')
-      label.textContent = translated ? item.translations.ru : item.status === 'uncertain' ? 'Неизвестный жест' : 'Руки вне кадра'
-      detail.textContent = translated ? item.translations.ky : item.status === 'uncertain' ? 'Отказ от перевода' : 'Без перевода'
-      if (translated) detail.lang = 'ky'
+      const primary = document.createElement('span')
+      if (translated) {
+        primary.textContent = item.translations.ru
+        primary.lang = 'ru'
+        detail.textContent = item.translations.ky
+        detail.lang = 'ky'
+      } else {
+        primary.dataset.copy = item.status === 'uncertain' ? 'uncertain' : 'noHands'
+        detail.dataset.copy = item.status === 'uncertain' ? 'refused' : 'notTranslated'
+      }
       status.className = item.ok ? 'pass' : 'fail'
-      status.textContent = item.ok ? 'Совпало' : 'Ошибка'
+      status.dataset.copy = item.ok ? 'match' : 'mismatch'
       if (item.ok) count++
-      label.append(detail)
+      label.append(primary, detail)
       li.append(label, status)
       li.style.setProperty('--delay', index * 60 + 'ms')
       return li
     })
     rows.replaceChildren(...results)
     rows.classList.add('done')
-    msg.textContent = 'Совпало ' + count + ' из ' + total
+    message = 'result'
     msg.className = count === total ? 'pass' : 'fail'
   } catch {
-    msg.textContent = 'Не удалось получить ответы. Повторите проверку.'
+    message = 'failure'
     msg.className = 'fail'
   } finally {
+    applyLocale()
     clearTimeout(timer)
     run.disabled = false
     document.body.classList.remove('busy')

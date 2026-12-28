@@ -1,3 +1,4 @@
+import { LanguageProvider, LanguageSelect, useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { Welcome, Wordmark, ContrastButton } from "./Welcome";
@@ -5,9 +6,10 @@ import { ParticleHand } from "./ParticleHand";
 import { hasPreviousLogin } from "./auth-version";
 
 type Station = typeof import("./Workspace");
+const loadFailure = "Не удалось загрузить консоль. Проверьте связь и повторите.";
 const guestAccess = () => null;
 const guestSubscribe = () => () => {};
-const loadFailure = "Не удалось загрузить консоль. Проверьте связь и повторите.";
+
 
 function initialContrast() {
   try {
@@ -23,6 +25,11 @@ function subscribeHash(listener: () => void) {
 }
 
 export function App() {
+  return <LanguageProvider><AppContent /></LanguageProvider>;
+}
+
+function AppContent() {
+  const { t } = useUiLanguage();
   const loginPage = useSyncExternalStore(subscribeHash, () => window.location.hash === "#login");
   const [station, setStation] = useState<Station | null>(null);
   const access = useSyncExternalStore(station?.api.subscribe ?? guestSubscribe, station?.api.getAccess ?? guestAccess);
@@ -83,21 +90,22 @@ export function App() {
 
   return (
     <div className={access ? "app-shell" : "app-shell guest"} data-contrast={contrast ? "high" : "standard"}>
-      <a className="skip-link" href={access ? "#main" : "#login"}>Перейти к содержимому</a>
+      <a className="skip-link" href={access ? "#main" : "#login"}>{t("Перейти к содержимому")}</a>
       <header className="topbar">
         <div className="page topbar-inner flex items-center justify-between gap-3">
           <Wordmark linked={!access} />
           <div className="flex flex-wrap justify-end gap-2">
+            <LanguageSelect />
             <ContrastButton active={contrast} toggle={toggleContrast} />
             {access && <button type="button" className="button header-button" disabled={signingOut} onClick={() => void logout()}>
-              {signingOut ? "Выходим..." : "Выйти"}
+              {signingOut ? t("Выходим...") : t("Выйти")}
             </button>}
           </div>
         </div>
       </header>
       <main className="page main" id={access ? "main" : "login"} tabIndex={-1}>
-        {error && access && <p className="notice" role="alert">{error}</p>}
-        {loading ? <p role="status">Проверяем вход...</p>
+        {error && access && <p className="notice" role="alert">{t(error)}</p>}
+        {loading ? <p role="status">{t("Проверяем вход...")}</p>
           : station && access ? <station.Workspace key={access.user.id} reviewer={access.user.role === "reviewer"} blocked={signingOut} />
           : <Login initialError={error} onLoad={setStation} />}
       </main>
@@ -106,6 +114,7 @@ export function App() {
 }
 
 function Login({ initialError, onLoad }: { initialError: string; onLoad: (station: Station) => void }) {
+  const { t } = useUiLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
   const [shown, setShown] = useState(false);
@@ -137,24 +146,24 @@ function Login({ initialError, onLoad }: { initialError: string; onLoad: (statio
     <div className="entry">
     <form className="login" onSubmit={(event) => void submit(event)}>
       <div>
-        <a href="#top" className="back-home">На главную</a>
-        <h1>Вход в EchoSign</h1>
-        <p className="muted">Войдите с рабочей учетной записью.</p>
+        <a href="#top" className="back-home">{t("На главную")}</a>
+        <h1>{t("Вход в EchoSign")}</h1>
+        <p className="muted">{t("Войдите с рабочей учетной записью.")}</p>
       </div>
-      <label>Рабочая почта
+      <label>{t("Рабочая почта")}
         <input ref={emailField} name="email" type="email" placeholder="name@company.kg" autoComplete="username" maxLength={254} required />
       </label>
       <div className="password">
-        <label htmlFor="password">Пароль</label>
-        <input id="password" name="password" type={shown ? "text" : "password"} placeholder="Введите пароль" autoComplete="current-password" maxLength={128} required />
-        <button type="button" aria-label={shown ? "Скрыть символы" : "Показать символы"} onClick={() => setShown(!shown)}>
+        <label htmlFor="password">{t("Пароль")}</label>
+        <input id="password" name="password" type={shown ? "text" : "password"} placeholder={t("Введите пароль")} autoComplete="current-password" maxLength={128} required />
+        <button type="button" aria-label={shown ? t("Скрыть символы") : t("Показать символы")} onClick={() => setShown(!shown)}>
           <svg aria-hidden="true" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>{shown && <path d="m3 3 18 18"/>}
           </svg>
         </button>
       </div>
-      {error && <p className="notice" role="alert">{error}</p>}
-      <button className="button primary" disabled={busy}>{busy ? "Входим..." : "Войти"}
+      {error && <p className="notice" role="alert">{t(error)}</p>}
+      <button className="button primary" disabled={busy}>{busy ? t("Входим...") : t("Войти")}
         <svg aria-hidden="true" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
       </button>
     </form>

@@ -1,3 +1,4 @@
+import { useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { prepareSurface } from "./particles/surface";
@@ -18,6 +19,7 @@ type Grip = {
 const limit = (angle: number, max: number) => Math.max(-max, Math.min(max, angle));
 
 export function ParticleHand() {
+  const { t } = useUiLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof runParticles> | null>(null);
   const grip = useRef<Grip | null>(null);
@@ -134,12 +136,12 @@ export function ParticleHand() {
     event.preventDefault();
   }
 
-  return <figure className="particle-hand" aria-label="Жесты из частиц">
+  return <figure className="particle-hand" aria-label={t("Жесты из частиц")}>
     {ready && <button type="button" className="button hand-pause" onClick={() => scene.current?.pause(!paused)}>
-      {paused ? "Продолжить анимацию" : "Пауза анимации"}
+      {paused ? t("Продолжить анимацию") : t("Пауза анимации")}
     </button>}
     <button type="button" className="hand-surface" disabled={!ready}
-      aria-label={ready ? "Собрать частицы" : "Поток частиц"} aria-describedby={ready ? "hand-keys" : undefined}
+      aria-label={ready ? t("Собрать частицы") : t("Поток частиц")} aria-describedby={ready ? "hand-keys" : undefined}
       onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release}
       onLostPointerCapture={release} onKeyDown={key}
       onClick={event => {
@@ -153,8 +155,8 @@ export function ParticleHand() {
       <canvas key={software ? "2d" : "webgl"} ref={canvas} aria-hidden="true" />
     </button>
     {ready && <figcaption id="hand-keys">
-      <span className="sr-only">{poses[index] ?? "Свободный полет"}. Удерживайте для сборки, тяните для перемещения и поворота. </span>
-      Стрелки - поворот. P - {paused ? "продолжить" : "пауза"}. Esc - сброс.
+      <span className="sr-only">{t(poses[index] ?? "Свободный полет")}. {t("Удерживайте для сборки, тяните для перемещения и поворота.")} </span>
+      {paused ? t("Стрелки - поворот. P - продолжить. Esc - сброс.") : t("Стрелки - поворот. P - пауза. Esc - сброс.")}
     </figcaption>}
   </figure>;
 }

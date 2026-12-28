@@ -5,6 +5,36 @@ import { preview } from "vite";
 
 const viewports = [[320, 568], [390, 844], [768, 1024], [865, 650], [1280, 720], [1920, 1080]];
 
+test("the language selector works on landing and sign-in at 320px", { timeout: 60000 }, async (t) => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0, open: false } });
+  t.after(() => server.close());
+  const address = server.httpServer.address();
+  assert.ok(address && typeof address !== "string");
+  const origin = "http://127.0.0.1:" + address.port;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: "ru-RU", viewport: { width: 320, height: 568 } });
+  await page.route("**/v1/auth/refresh", (route) => route.fulfill({ status: 401 }));
+  await page.goto(`${origin}/?lang=en`);
+  await page.getByRole("heading", { name: "Sample conversation" }).waitFor({ state: "attached" });
+  const language = page.getByRole("combobox");
+  assert.equal(await language.inputValue(), "en");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.goto(`${origin}/?lang=en#login`);
+  await page.getByRole("heading", { name: "Sign in to EchoSign" }).waitFor();
+  await page.getByLabel("Work email").fill("operator@example.test");
+  await language.selectOption("ky");
+  const email = page.getByLabel("Жумуш электрондук почтасы");
+  assert.equal(await email.inputValue(), "operator@example.test");
+  assert.equal(await page.locator("html").getAttribute("lang"), "ky");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.goto(`${origin}/#login`);
+  await email.waitFor();
+  await language.selectOption("ru");
+  await page.getByLabel("Рабочая почта").waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "ru");
+});
+
 test("the particle canvas keeps navigation and sign-in controls reachable", { timeout: 60000 }, async (t) => {
   const server = await preview({ preview: { host: "127.0.0.1", port: 0, open: false } });
   t.after(() => server.close());
@@ -12,7 +42,7 @@ test("the particle canvas keeps navigation and sign-in controls reachable", { ti
   assert.ok(address && typeof address !== "string");
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ reducedMotion: "reduce" });
+  const page = await browser.newPage({ locale: "ru-RU", reducedMotion: "reduce" });
   await page.route("**/v1/auth/refresh", (route) => route.fulfill({ status: 401 }));
   await page.route("**/v1/auth/login", (route) => route.fulfill({ status: 401 }));
   await page.goto("http://127.0.0.1:" + address.port);
@@ -69,7 +99,7 @@ test("a one-finger drag keeps the pose under touch on both mobile surfaces", { t
   assert.ok(address && typeof address !== "string");
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ locale: "ru-RU", isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
   await page.route("**/v1/auth/refresh", (route) => route.fulfill({ status: 401 }));
   const client = await page.context().newCDPSession(page);
   for (const route of ["/", "/#login"]) {

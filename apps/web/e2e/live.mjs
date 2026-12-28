@@ -97,7 +97,7 @@ test("live operator login, QR pairing, dialogue, reconnect and close", { timeout
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext();
+  const context = await browser.newContext({ locale: "ru-RU" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   // Retain the real browser socket so the test can sever the operator connection on demand.

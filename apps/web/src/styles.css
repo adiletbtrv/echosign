@@ -72,6 +72,12 @@ h2 { font-size: 1.3rem; line-height: 1.28; letter-spacing: -.025em; }
 }
 .button svg { flex: none; }
 .header-button { font-size: .94rem; color: var(--ink); }
+.language-select {
+  width: auto;
+  min-height: 2.75rem;
+  max-width: 7rem;
+  font-size: .875rem;
+}
 .header-button[aria-pressed="true"], .secondary[aria-pressed="true"] { background: var(--soft); border-color: var(--brand); }
 .primary { background: var(--brand); color: var(--on-brand); }
 .primary:hover:enabled { background: var(--hover); }
