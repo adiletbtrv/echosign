@@ -2,7 +2,7 @@
 
 EchoSign is a team-built accessibility project for service desks in Kyrgyzstan. Staff open a session in a web console, and visitors join from Android by scanning a one-time QR code. Staff can send text and prepared phrases. Visitors can use phrase cards offline or try the experimental recognizer for a small set of isolated Russian Sign Language gestures.
 
-[Staging site](https://echosign-staging.vercel.app/) · [Recorded gesture examples](https://echosign-gesture-check.vercel.app/) · [Issue tracker](https://github.com/adiletbtrv/echosign/issues) · [Project board](https://github.com/users/adiletbtrv/projects/5)
+[Staging site](https://echosign-staging.vercel.app/) · [Recorded gesture examples](https://echosign-gesture-check.vercel.app/) · [Issue tracker](https://github.com/adiletbtrv/echosign/issues) · [Project board (team access)](https://github.com/users/adiletbtrv/projects/5)
 
 ## How it works
 
@@ -19,6 +19,8 @@ EchoSign is a team-built accessibility project for service desks in Kyrgyzstan. 
 | [ML](apps/ml-service/README.md) | FastAPI and ONNX Runtime service for four isolated gesture classes |
 
 See the [architecture](docs/ARCHITECTURE.md), [OpenAPI contract](docs/openapi.yaml) and [WebSocket protocol](docs/ws-protocol.md) for details.
+
+The web console, public site and recorded gesture demo have Russian, Kyrgyz and English interfaces. Live dialogue, prepared phrases and gesture results support Russian and Kyrgyz. See the [web guide](apps/web/README.md) for language selection and testing.
 
 ## Run the web console and API locally
 
