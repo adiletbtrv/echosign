@@ -65,7 +65,10 @@ def test_v2_accepts_shuffled_cases_and_renders_release_metrics(tmp_path):
     path.write_text(json.dumps(report), encoding="utf-8")
     html = check_page(tmp_path, model, cases)
     assert html.count("<li>") == 6
-    assert '<li><div>Два<small lang="ky">Эки</small></div></li>' in html
+    assert '<li><div lang="ru">Два<small lang="ky">Эки</small></div></li>' in html
+    assert '<option value="ky" lang="ky">Кыргызча</option>' in html
+    assert '<option value="en" lang="en">English</option>' in html
+    assert 'data-copy="uncertain"' in html
     assert 'data-version="slovo-isolated-4-v2"' in html
     assert "12 из 23" in html
     assert "10 из 4&nbsp;753" in html

@@ -150,7 +150,7 @@ async function signIn() {
 }
 
 describe("Public introduction", () => {
-  it("shows local examples in both languages without creating a session", async () => {
+  it("shows local examples in three languages without creating a session", async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     expect(await screen.findByText("Возьмите талон.")).toBeVisible();
@@ -160,7 +160,9 @@ describe("Public introduction", () => {
     expect(screen.getByText("Жолдомоңузду көрсөтүңүз.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Банк" }));
     await user.click(screen.getByRole("button", { name: "Русский" }));
-    expect(screen.getByText("Покажите паспорт.")).toBeVisible();
+    expect(screen.getByText("Для открытия счета нужен паспорт.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByText("You need your passport to open an account.")).toHaveAttribute("lang", "en");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
