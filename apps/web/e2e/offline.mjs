@@ -11,7 +11,7 @@ test("offline launch never shows a cached console or personal data", { timeout: 
   const origin = "http://127.0.0.1:" + address.port;
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext();
+  const context = await browser.newContext({ locale: "ru-RU" });
   const page = await context.newPage();
   const id = "11111111-1111-4111-8111-111111111111";
   await page.addInitScript(() => window.localStorage.setItem("echosign:auth-version", "previous-login"));

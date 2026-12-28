@@ -1,3 +1,4 @@
+import { useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError } from "./api";
@@ -28,14 +29,15 @@ function terminal(session: Session) {
 }
 
 export function Workspace({ reviewer, blocked }: { reviewer: boolean; blocked: boolean }) {
+  const { t } = useUiLanguage();
   const [reports, setReports] = useState(false);
   return (
     <>
       <div className="workspace-head">
-        <h1>{reviewer ? "Проверка жестов" : "Консоль оператора"}</h1>
-        <nav aria-label="Разделы">
-          <button aria-pressed={!reports} onClick={() => setReports(false)}>{reviewer ? "Примеры" : "Сессия"}</button>
-          <button aria-pressed={reports} onClick={() => setReports(true)}>Аналитика</button>
+        <h1>{reviewer ? t("Проверка жестов") : t("Консоль оператора")}</h1>
+        <nav aria-label={t("Разделы")}>
+          <button aria-pressed={!reports} onClick={() => setReports(false)}>{reviewer ? t("Примеры") : t("Сессия")}</button>
+          <button aria-pressed={reports} onClick={() => setReports(true)}>{t("Аналитика")}</button>
         </nav>
       </div>
       {!reviewer && <div hidden={reports}><Console blocked={blocked} visible={!reports} /></div>}
@@ -52,6 +54,7 @@ const streamLabels: Record<StreamStatus, string> = {
 };
 
 function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
+  const { t } = useUiLanguage();
   const [session, setSession] = useState<Session | null>(null);
   const [qr, setQr] = useState<SessionQr["qr"] | null>(null);
   const [sector, setSector] = useState<Sector>("public_service");
@@ -172,15 +175,15 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
   return (
     <div className="console grid gap-5">
       <section className="panel station" aria-labelledby="station-heading">
-        <h2 ref={station} tabIndex={-1} id="station-heading">Подключение клиента</h2>
-        {!active && <p className="muted">Выберите стойку и покажите QR-код клиенту для сканирования в EchoSign.</p>}
+        <h2 ref={station} tabIndex={-1} id="station-heading">{t("Подключение клиента")}</h2>
+        {!active && <p className="muted">{t("Выберите стойку и покажите QR-код клиенту для сканирования в EchoSign.")}</p>}
         <div className="grid gap-3">
-          <label>Стойка
+          <label>{t("Стойка")}
             <select value={sector} disabled={active || busy || blocked} onChange={(event) => setSector(event.target.value as Sector)}>
-              {Object.entries(sectors).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              {Object.entries(sectors).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
-          <label>Язык ответа
+          <label>{t("Язык ответа")}
             <select value={locale} disabled={!canChangeLocale} onChange={(event) => changeLocale(event.target.value === "ky" ? "ky" : "ru")}>
               <option value="ru">RU - Русский</option>
               <option value="ky">KY - Кыргызча</option>
@@ -189,53 +192,53 @@ function Console({ blocked, visible }: { blocked: boolean; visible: boolean }) {
           {!active && <label className="history-choice">
             <input type="checkbox" checked={historyRequested} disabled={busy || blocked}
               onChange={(event) => setHistoryRequested(event.target.checked)} />
-            <span>Сохранить текст на 24 часа с согласия клиента</span>
+            <span>{t("Сохранить текст на 24 часа с согласия клиента")}</span>
           </label>}
         </div>
         {session && (
           <div className="connection" data-status={session.status} role="status">
-            <strong>{{
+            <strong>{t({
               waiting: "Ожидаем клиента",
               active: "Клиент подключился",
               closed: "Сессия закрыта",
               expired: "Время сессии истекло",
-            }[session.status]}</strong>
-            <span>{streamLabels[streamStatus]}</span>
+            }[session.status])}</strong>
+            <span>{t(streamLabels[streamStatus])}</span>
             {session.status === "active" && <span>{session.historyEnabled
-              ? "История включена на 24 часа" : "История отключена"}</span>}
+              ? t("История включена на 24 часа") : t("История отключена")}</span>}
           </div>
         )}
         {session?.status === "waiting" && <QrPanel qr={qr} />}
-        {error && <p className="notice" role="alert">{error}</p>}
+        {error && <p className="notice" role="alert">{t(error)}</p>}
         <div className="grid gap-2">
           {!active && <button className="button primary" disabled={busy || blocked} onClick={() => void changeSession("create")}>
-            {busy ? "Создаем сессию..." : "Создать QR-сессию"}
+            {busy ? t("Создаем сессию...") : t("Создать QR-сессию")}
           </button>}
           {session?.status === "waiting" && <button className="button primary" disabled={busy || blocked} onClick={() => void changeSession("rotate")}>
-            Обновить QR-код
+            {t("Обновить QR-код")}
           </button>}
           {active && <button className="button secondary" disabled={busy || blocked} onClick={() => void changeSession("close")}>
-            Закрыть сессию
+            {t("Закрыть сессию")}
           </button>}
         </div>
       </section>
       <section className="panel dialogue" aria-labelledby="dialogue-heading">
-        <h2 id="dialogue-heading">Диалог</h2>
-        {streamNotice && <p className="notice" role="status">{streamNotice}</p>}
-        {recognitionNotice && <p className="notice" role="status">{recognitionNotice}</p>}
+        <h2 id="dialogue-heading">{t("Диалог")}</h2>
+        {streamNotice && <p className="notice" role="status">{t(streamNotice)}</p>}
+        {recognitionNotice && <p className="notice" role="status">{t(recognitionNotice)}</p>}
         <div className="transcript">
-          <div ref={log} role="log" aria-label="Сообщения" tabIndex={messages.length ? 0 : undefined}
+          <div ref={log} role="log" aria-label={t("Сообщения")} tabIndex={messages.length ? 0 : undefined}
             onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
             {!messages.length && <div className="empty">
               <svg aria-hidden="true" width="48" height="48" fill="none" viewBox="0 0 48 48" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 29H6V11a4 4 0 0 1 4-4h19a4 4 0 0 1 4 4v5M14 15h10M14 21h4"/><path d="M20 21h18a4 4 0 0 1 4 4v17l-8-5H20a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4Z"/><path d="M24 29h10"/></svg>
-              <p className="muted">{active ? "Здесь появятся сообщения сессии." : "Создайте сессию, чтобы начать диалог."}</p>
+              <p className="muted">{active ? t("Здесь появятся сообщения сессии.") : t("Создайте сессию, чтобы начать диалог.")}</p>
             </div>}
             {messages.length > 0 && <ol className="grid gap-2">
               {messages.map((message) => (
                 <li key={message.id} className={`message ${message.kind}`}>
-                  <strong>{message.kind === "client" ? "Клиент" : "Оператор"}</strong>
+                  <strong>{message.kind === "client" ? t("Клиент") : t("Оператор")}</strong>
                   <p lang={message.locale}>{message.text}</p>
-                  {message.languageFallback && <span className="muted">Исходный язык</span>}
+                  {message.languageFallback && <span className="muted">{t("Исходный язык")}</span>}
                 </li>
               ))}
             </ol>}
@@ -255,6 +258,7 @@ function remainingSeconds(expiry: number) {
 }
 
 function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
+  const { t } = useUiLanguage();
   const payload = qr ? JSON.stringify(qr.payload) : "";
   const expiry = qr ? Date.parse(qr.expiresAt) : 0;
   const [countdown, setCountdown] = useState(() => ({ expiry, seconds: remainingSeconds(expiry) }));
@@ -292,12 +296,12 @@ function QrPanel({ qr }: { qr: SessionQr["qr"] | null }) {
     <div className="qr">
       {qr && seconds > 0 ? (
         <>
-          {image?.payload === payload ? <img src={image.url} width="216" height="216" alt="QR-код для подключения в приложении EchoSign" />
-            : failed === payload ? <p role="alert">Не удалось показать QR-код. Обновите его.</p>
-            : <p role="status">Готовим QR-код...</p>}
-          <p role="timer" aria-live="off">Код действует еще {seconds} с</p>
+          {image?.payload === payload ? <img src={image.url} width="216" height="216" alt={t("QR-код для подключения в приложении EchoSign")} />
+            : failed === payload ? <p role="alert">{t("Не удалось показать QR-код. Обновите его.")}</p>
+            : <p role="status">{t("Готовим QR-код...")}</p>}
+          <p role="timer" aria-live="off">{t("Код действует еще {seconds} с").replace("{seconds}", String(seconds))}</p>
         </>
-      ) : <p role="status">{qr ? "Срок QR-кода истек. Обновите код." : "QR-код недоступен."}</p>}
+      ) : <p role="status">{qr ? t("Срок QR-кода истек. Обновите код.") : t("QR-код недоступен.")}</p>}
     </div>
   );
 }
@@ -309,6 +313,7 @@ function Composer({ enabled, locale, sector, send, sendPhrase }: {
   send: (text: string, source: "typed" | "stt") => boolean;
   sendPhrase: (id: string) => void;
 }) {
+  const { t } = useUiLanguage();
   const [draft, setDraft] = useState("");
   const [dictation, setDictation] = useState<string | null>(null);
   const speech = useSpeech(enabled, locale, (text) => { setDraft(text); setDictation(text); });
@@ -326,8 +331,8 @@ function Composer({ enabled, locale, sector, send, sendPhrase }: {
   return (
     <div className="composer grid gap-4">
       <form className="grid gap-2" onSubmit={submit}>
-        <label>Ответ клиенту
-          <textarea rows={2} placeholder={enabled ? "Введите сообщение" : "Доступно после подключения клиента"} value={draft} onChange={(event) => setDraft(event.target.value)}
+        <label>{t("Ответ клиенту")}
+          <textarea rows={2} placeholder={enabled ? t("Введите сообщение") : t("Доступно после подключения клиента")} value={draft} onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -336,16 +341,16 @@ function Composer({ enabled, locale, sector, send, sendPhrase }: {
             }}
             readOnly={speech.recording} disabled={!enabled} lang={locale} aria-describedby="answer-help" />
         </label>
-        <p className="muted" id="answer-help">Ctrl + Enter для отправки <span>{Array.from(draft.trim()).length} / 1000</span></p>
+        <p className="muted" id="answer-help">{t("Ctrl + Enter для отправки")} <span>{Array.from(draft.trim()).length} / 1000</span></p>
         <div className="flex flex-wrap gap-2">
-          <button className="button primary" disabled={!canSubmit || speech.recording}>Отправить</button>
+          <button className="button primary" disabled={!canSubmit || speech.recording}>{t("Отправить")}</button>
           {speech.supported && <button type="button" className="button secondary" aria-pressed={speech.recording}
-            disabled={!enabled} onClick={speech.toggle}>{speech.recording ? "Остановить запись" : "Включить микрофон"}</button>}
+            disabled={!enabled} onClick={speech.toggle}>{speech.recording ? t("Остановить запись") : t("Включить микрофон")}</button>}
         </div>
-        <p className="muted" role="status">{speech.status}</p>
+        <p className="muted" role="status">{t(speech.status)}</p>
       </form>
       <fieldset className="phrase-list" disabled={!enabled}>
-        <legend>Быстрые фразы - {sectors[sector]}</legend>
+        <legend>{t("Быстрые фразы")} - {t(sectors[sector])}</legend>
         <div className="flex flex-wrap gap-2">
           {phrases[sector].map((phrase) => (
             <button key={phrase.id} type="button" className="button secondary" lang={locale} onClick={() => sendPhrase(phrase.id)}>
