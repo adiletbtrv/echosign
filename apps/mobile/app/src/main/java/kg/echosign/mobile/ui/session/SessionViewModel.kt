@@ -283,6 +283,7 @@ class SessionViewModel(
                     state.copy(
                         connectionState = connState,
                         isCameraActive = if (ended) false else state.isCameraActive,
+                        statusBannerError = if (ended) null else state.statusBannerError,
                         hasGapWarning = if (connState is WsConnectionState.Connected && connState.hasGap) {
                             true
                         } else if (connState is WsConnectionState.Disconnected) {
@@ -372,6 +373,10 @@ class SessionViewModel(
 
                     is WsIncomingEvent.ServerError -> {
                         if (event.sessionId != activeSessionId) return@collect
+                        if (event.payload.code == "SESSION_ENDED") {
+                            _uiState.update { it.copy(statusBannerError = null) }
+                            return@collect
+                        }
                         val bannerError = when (event.payload.code) {
                             "TEMPORARY_UNAVAILABLE" -> SessionBannerError.TemporaryUnavailable
                             else -> SessionBannerError.Protocol(event.payload.code)
